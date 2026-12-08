@@ -41,6 +41,11 @@ abstract class Screen(val act: MainActivity) {
     fun view(): View = root ?: build().also { root = it }
     val ctx get() = act
     fun push(s: Screen) = nav.push(s)
+    /** Márgenes para el contenido: en tablet la pila vive dentro de la columna central. */
+    val padTop get() = if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentTop else act.insetTop
+    val padLeft get() = if (overlay == null && act.tabletChrome != null) 0 else act.insetLeft
+    val padRight get() = if (overlay == null && act.tabletChrome != null) 0 else act.insetRight
+    val padBottom get() = if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentBottom else act.bottomChrome
     fun pop() { if (!nav.pop()) overlay?.let { act.dismiss(it) } }
 }
 
@@ -76,6 +81,13 @@ class NavStack(val act: MainActivity, rootScreen: Screen) {
         return true
     }
 
+    /** Cambia toda la pila por una pantalla nueva (barra lateral de tablet). */
+    fun setRoot(s: Screen) {
+        screens.forEach { it.root?.let { v -> host.removeView(v) } }
+        screens.clear()
+        push(s, false)
+    }
+
     fun popToRoot() { while (screens.size > 1) { val s = screens.removeAt(screens.size - 1); host.removeView(s.root) }; screens[0].root?.visibility = View.VISIBLE; screens[0].onShow() }
 }
 
@@ -93,6 +105,10 @@ class MainActivity : Activity() {
     var insetLeft = 0; private set
     var insetRight = 0; private set
     private val insetListeners = mutableListOf<() -> Unit>()
+    /** En tablet (ancho mínimo de 600 dp): barra lateral + contenido + panel, como en iPad. */
+    var tabletChrome: TabletChrome? = null; private set
+    val contentWidth get() = if (::content.isInitialized && content.width > 0) content.width else rootLayout.width
+    fun notifyInsets() = insetListeners.forEach { it() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -120,17 +136,29 @@ class MainActivity : Activity() {
             val bars = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             insetTop = bars.top; insetBottom = bars.bottom; insetLeft = bars.left; insetRight = bars.right
             tabBar.setPadding(insetLeft, 0, insetRight, insetBottom)
-            layoutMini()
+            tabletChrome?.layout() ?: layoutMini()
             insetListeners.forEach { it() }
             ins
         }
 
-        stacks.add(NavStack(this, HomeScreen(this)))
-        stacks.add(NavStack(this, LibraryScreen(this)))
-        stacks.add(NavStack(this, PlaylistsScreen(this)))
-        stacks.add(NavStack(this, SettingsScreen(this)))
-        for (s in stacks) { content.addView(s.host, FrameLayout.LayoutParams(MATCH, MATCH)); s.host.visibility = View.GONE }
-        select(1)
+        if (resources.configuration.smallestScreenWidthDp >= 600) {
+            tabBar.visibility = View.GONE
+            val chrome = TabletChrome(this, content, mini)
+            tabletChrome = chrome
+            val stack = NavStack(this, LibraryScreen(this, 1))
+            chrome.stack = stack
+            stacks.add(stack)
+            content.addView(stack.host, FrameLayout.LayoutParams(MATCH, MATCH))
+            selected = 0
+            chrome.install(rootLayout)
+        } else {
+            stacks.add(NavStack(this, HomeScreen(this)))
+            stacks.add(NavStack(this, LibraryScreen(this)))
+            stacks.add(NavStack(this, PlaylistsScreen(this)))
+            stacks.add(NavStack(this, SettingsScreen(this)))
+            for (s in stacks) { content.addView(s.host, FrameLayout.LayoutParams(MATCH, MATCH)); s.host.visibility = View.GONE }
+            select(1)
+        }
 
         rootLayout.listen(Events.SETTINGS) { applyTheme() }
         rootLayout.listen(Events.PLAYER) { playerChanged() }
@@ -143,7 +171,7 @@ class MainActivity : Activity() {
     fun onInsets(cb: () -> Unit) { insetListeners.add(cb); cb() }
 
     /** Espacio que ocupan abajo la barra de pestañas y el mini reproductor. */
-    val bottomChrome get() = tabBar.barHeight + insetBottom + if (mini.visibility == View.VISIBLE) 70.dp else 0
+    val bottomChrome get() = if (tabletChrome != null) insetBottom else tabBar.barHeight + insetBottom + if (mini.visibility == View.VISIBLE) 70.dp else 0
 
     private fun layoutMini() {
         val lp = mini.layoutParams as FrameLayout.LayoutParams
@@ -153,6 +181,7 @@ class MainActivity : Activity() {
     }
 
     fun select(i: Int) {
+        if (tabletChrome != null) return
         if (i == selected && stacks[i].host.visibility == View.VISIBLE) { stacks[i].popToRoot(); return }
         stacks.forEachIndexed { k, s -> s.host.visibility = if (k == i) View.VISIBLE else View.GONE }
         selected = i
@@ -161,6 +190,7 @@ class MainActivity : Activity() {
     }
 
     private fun playerChanged() {
+        if (tabletChrome != null) return
         val show = PlayerEngine.current != null
         if ((mini.visibility == View.VISIBLE) != show) {
             mini.visibility = if (show) View.VISIBLE else View.GONE
@@ -199,7 +229,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() {
         overlays.lastOrNull()?.let { if (!it.back()) dismiss(it); return }
         if (stacks[selected].pop()) return
-        if (selected != 1) { select(1); return }
+        if (tabletChrome == null && selected != 1) { select(1); return }
         moveTaskToBack(true)
     }
 
@@ -219,7 +249,8 @@ class MainActivity : Activity() {
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         val wanted = mutableListOf(perm)
         if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) { LibraryStore.hasPermission = true; LibraryStore.reload(this) }
+        LibraryStore.hasPermission = checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+        LibraryStore.reload(this)
         val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 7)
     }

@@ -31,8 +31,8 @@ abstract class FormScreen(act: MainActivity) : Screen(act) {
         outer.addView(col, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.CENTER_HORIZONTAL))
         scroll.addView(outer)
         act.onInsets {
-            scroll.setPadding(act.insetLeft, act.insetTop, act.insetRight, act.bottomChrome + 16.dp)
-            val w = act.rootLayout.width - act.insetLeft - act.insetRight
+            scroll.setPadding(padLeft, padTop, padRight, padBottom + 16.dp)
+            val w = (if (act.tabletChrome != null && overlay == null) act.contentWidth else act.rootLayout.width) - padLeft - padRight
             (col.layoutParams as? FrameLayout.LayoutParams)?.width = if (w > 680.dp) 640.dp else MATCH
         }
         col.listen(Events.SETTINGS) { applyTheme() }

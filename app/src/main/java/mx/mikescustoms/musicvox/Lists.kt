@@ -191,7 +191,7 @@ abstract class ListScreen(act: MainActivity) : Screen(act) {
         adapter.rows = listOf(Row.Custom(header)) + rows()
         list.listen(Events.SETTINGS) { applyTheme(); adapter.notifyDataSetChanged() }
         list.listen(Events.PLAYER) { if (adapter.itemCount > 1) adapter.notifyItemRangeChanged(1, adapter.itemCount - 1) }
-        act.onInsets { list.setPadding(act.insetLeft, act.insetTop, act.insetRight, act.bottomChrome + 16.dp) }
+        act.onInsets { list.setPadding(padLeft, padTop, padRight, padBottom + 16.dp) }
         applyTheme()
         return list
     }

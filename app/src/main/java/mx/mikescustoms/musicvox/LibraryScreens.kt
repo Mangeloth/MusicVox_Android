@@ -141,12 +141,12 @@ class MosaicView(act: MainActivity, tracks: List<Track>, radius: Float) : View(a
 
 // MARK: Biblioteca
 
-class LibraryScreen(act: MainActivity) : ListScreen(act) {
+class LibraryScreen(act: MainActivity, startMode: Int = 1) : ListScreen(act) {
     override val title = "Biblioteca"
-    private var mode = 1   // 0 canciones, 1 álbumes, 2 artistas, 3 carpetas
+    private var mode = startMode   // 0 canciones, 1 álbumes, 2 artistas, 3 carpetas
     private var query = ""
     private val count = act.label(13f)
-    private val segments = Segments(act, listOf("Canciones", "Álbumes", "Artistas", "Carpetas"), 1) { mode = it; reload() }
+    private val segments = Segments(act, listOf("Canciones", "Álbumes", "Artistas", "Carpetas"), startMode) { mode = it; reload() }
     private val search = SearchField(act, "Buscar canción, artista o álbum") { query = it; reload() }
     private val playAll = PillButton(act, "Reproducir todo")
     private val shuffle = PillButton(act, "⤮  Aleatorio").apply { isOn = true }
@@ -154,6 +154,11 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
     private val empty = InfoCard(act)
     private val emptyWrap by lazy { android.widget.FrameLayout(act).apply { addView(empty); setPadding(20.dp, 12.dp, 20.dp, 0) } }
     private var songs: List<Track> = emptyList()
+
+    fun focusSearch() {
+        search.edit.requestFocus()
+        (act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).showSoftInput(search.edit, 0)
+    }
 
     override fun buildHeader(h: LinearLayout) {
         val carousel = act.semibold(15f).apply { text = "Carrusel"; setOnClickListener { act.present(CoverFlowScreen(act)) } }
