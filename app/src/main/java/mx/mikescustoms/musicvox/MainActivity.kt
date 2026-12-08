@@ -42,10 +42,12 @@ abstract class Screen(val act: MainActivity) {
     val ctx get() = act
     fun push(s: Screen) = nav.push(s)
     /** Márgenes para el contenido: en tablet la pila vive dentro de la columna central. */
-    val padTop get() = if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentTop else act.insetTop
-    val padLeft get() = if (overlay == null && act.tabletChrome != null) 0 else act.insetLeft
-    val padRight get() = if (overlay == null && act.tabletChrome != null) 0 else act.insetRight
-    val padBottom get() = if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentBottom else act.bottomChrome
+    /** Metida dentro de una tarjeta (Reproduciendo de tablet): sin márgenes de pantalla. */
+    var embedded = false
+    val padTop get() = if (embedded) 8.dp else if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentTop else act.insetTop
+    val padLeft get() = if (embedded || (overlay == null && act.tabletChrome != null)) 0 else act.insetLeft
+    val padRight get() = if (embedded || (overlay == null && act.tabletChrome != null)) 0 else act.insetRight
+    val padBottom get() = if (embedded) 0 else if (overlay == null && act.tabletChrome != null) act.tabletChrome!!.contentBottom else act.bottomChrome
     fun pop() { if (!nav.pop()) overlay?.let { act.dismiss(it) } }
 }
 
@@ -223,7 +225,10 @@ class MainActivity : Activity() {
         v.animate().translationY(rootLayout.height.toFloat()).setDuration(260).withEndAction { rootLayout.removeView(v); o.onClose(); then?.invoke() }.start()
     }
 
-    fun openNowPlaying() { if (overlays.none { it is NowPlayingScreen }) present(NowPlayingScreen(this)) }
+    fun openNowPlaying() {
+        if (overlays.any { it is NowPlayingScreen || it is TabletNowPlayingScreen }) return
+        present(if (tabletChrome != null) TabletNowPlayingScreen(this) else NowPlayingScreen(this))
+    }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {

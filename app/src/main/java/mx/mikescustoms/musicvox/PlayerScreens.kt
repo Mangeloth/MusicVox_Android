@@ -287,20 +287,7 @@ class NowPlayingScreen(act: MainActivity) : Overlay(act) {
         refresh()
     }
 
-    private fun openOutputPicker() {
-        // Selector de salida del sistema (Bluetooth, bocinas, Chromecast) cuando existe; si no, ajustes de Bluetooth.
-        val tries = listOf(
-            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").setPackage("com.android.systemui").putExtra("package_name", act.packageName),
-            Intent("android.settings.panel.action.MEDIA_OUTPUT"),
-            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
-        )
-        for (i in tries) {
-            try {
-                if (i.action == "com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG") { if (Build.VERSION.SDK_INT >= 30) { act.sendBroadcast(i); return } else continue }
-                act.startActivity(i); return
-            } catch (_: Exception) {}
-        }
-    }
+    private fun openOutputPicker() = openOutputPicker(act)
 
     private fun showMore() {
         val t = PlayerEngine.current ?: return
@@ -358,6 +345,22 @@ class NowPlayingScreen(act: MainActivity) : Overlay(act) {
 
     override fun back(): Boolean { if (showingLyrics) { toggleLyrics(); return true }; return false }
 }
+
+/** Selector de salida del sistema (Bluetooth, bocinas, Chromecast) cuando existe; si no, ajustes de Bluetooth. */
+fun openOutputPicker(act: MainActivity) {
+        // Selector de salida del sistema (Bluetooth, bocinas, Chromecast) cuando existe; si no, ajustes de Bluetooth.
+        val tries = listOf(
+            Intent("com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG").setPackage("com.android.systemui").putExtra("package_name", act.packageName),
+            Intent("android.settings.panel.action.MEDIA_OUTPUT"),
+            Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+        )
+        for (i in tries) {
+            try {
+                if (i.action == "com.android.systemui.action.LAUNCH_MEDIA_OUTPUT_DIALOG") { if (Build.VERSION.SDK_INT >= 30) { act.sendBroadcast(i); return } else continue }
+                act.startActivity(i); return
+            } catch (_: Exception) {}
+        }
+    }
 
 /** Envuelve una pantalla normal para mostrarla encima de todo, con su propia pila. */
 class ScreenOverlay(act: MainActivity, private val first: Screen) : Overlay(act) {

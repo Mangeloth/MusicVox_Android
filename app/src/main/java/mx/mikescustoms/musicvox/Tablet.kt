@@ -379,3 +379,238 @@ class TabletChrome(private val act: MainActivity, private val content: FrameLayo
         (stack.screens.firstOrNull() as? LibraryScreen)?.focusSearch()
     }
 }
+
+/** Reproduciendo a pantalla completa en tablet: portada y controles a la izquierda; letra, cola o ecualizador a la derecha. */
+class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
+    private val art = ArtworkView(act, 16f.dp)
+    private val source = act.semibold(12f)
+    private val titleL = act.label(28f, true, 2)
+    private val artistL = act.label(16f)
+    private val seek = SeekBar(act).apply { max = 1000 }
+    private val elapsed = act.label(12f); private val remaining = act.label(12f).apply { gravity = Gravity.END }
+    private val play = IconButton(act, Icons.play(), 68, 40)
+    private val prev = IconButton(act, Icons.previous(), 56, 32)
+    private val next = IconButton(act, Icons.next(), 56, 32)
+    private val shuffleB = IconButton(act, Icons.shuffle(), 44, 24)
+    private val repeatB = IconButton(act, Icons.repeatAll(), 44, 24)
+    private val repeatOne = act.label(9f, true).apply { text = "1"; gravity = Gravity.CENTER }
+    private val closeB = IconButton(act, Icons.chevronDown(), 44, 26)
+    private val left = act.vstack(6.dp)
+    private val tabs = listOf("Letra", "A continuación", "Ecualizador").map { PillButton(act, it, 34) }
+    private val outputB = IconButton(act, Icons.cast(), 34, 20)
+    private val moreB = PillButton(act, "⋯", 34)
+    private val card = GlassLayout(act, 20f.dp)
+    private val lyrics = LyricsView(act)
+    private var embeddedView: View? = null
+    private val eqCard = GlassLayout(act, 20f.dp)
+    private val eqGraph = EQGraphView(act)
+    private val eqTitle = act.semibold(13f).apply { text = "Ecualizador" }
+    private val eqPreset = act.semibold(12f).apply { gravity = Gravity.END }
+    private var tab = 0
+    private var scrubbing = false
+    private lateinit var root: FrameLayout
+
+    override fun build(): View {
+        root = FrameLayout(act); root.isClickable = true
+        root.addView(STGBackgroundView(act), FrameLayout.LayoutParams(MATCH, MATCH))
+        val artBox = object : FrameLayout(act) { override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, w) }
+        artBox.addView(art, FrameLayout.LayoutParams(MATCH, MATCH))
+        left.add(artBox, bottom = 12.dp)
+        left.add(source); left.add(titleL); left.add(artistL, bottom = 8.dp)
+        left.add(seek)
+        val times = act.hstack(); times.add(elapsed, 0, WRAP, 1f); times.add(remaining, 0, WRAP, 1f)
+        left.add(times, bottom = 4.dp)
+        repeatB.addView(repeatOne, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        val controls = act.hstack()
+        listOf(shuffleB, prev, play, next, repeatB).forEachIndexed { i, b -> if (i > 0) controls.add(View(act), 0, 1, 1f); controls.add(b, WRAP, WRAP) }
+        left.add(controls)
+        root.addView(left, FrameLayout.LayoutParams(100, WRAP))
+        tabs.forEachIndexed { i, b -> b.setOnClickListener { select(i) }; root.addView(b, FrameLayout.LayoutParams(WRAP, 34.dp)) }
+        root.addView(outputB, FrameLayout.LayoutParams(34.dp, 34.dp))
+        root.addView(moreB, FrameLayout.LayoutParams(44.dp, 34.dp))
+        card.addView(lyrics, FrameLayout.LayoutParams(MATCH, MATCH).apply { setMargins(12.dp, 12.dp, 12.dp, 12.dp) })
+        root.addView(card, FrameLayout.LayoutParams(100, 100))
+        val eqCol = act.vstack(2.dp).apply { setPadding(10.dp, 12.dp, 10.dp, 6.dp) }
+        val eqHead = act.hstack(); eqHead.add(eqTitle, 0, WRAP, 1f); eqHead.add(eqPreset, 0, WRAP, 1f)
+        eqHead.setPadding(8.dp, 0, 8.dp, 0)
+        eqCol.add(eqHead); eqCol.add(eqGraph, MATCH, 0, 1f)
+        eqCard.addView(eqCol, FrameLayout.LayoutParams(MATCH, MATCH))
+        root.addView(eqCard, FrameLayout.LayoutParams(100, 132.dp))
+        root.addView(closeB, FrameLayout.LayoutParams(44.dp, 44.dp))
+
+        closeB.onTap { close() }
+        play.onTap { PlayerEngine.togglePlay() }
+        prev.onTap { PlayerEngine.previous() }
+        next.onTap { PlayerEngine.next() }
+        shuffleB.onTap { PlayerEngine.toggleShuffle() }
+        repeatB.onTap { PlayerEngine.cycleRepeat() }
+        outputB.onTap { openOutputPicker(act) }
+        moreB.setOnClickListener { showMore() }
+        eqGraph.onChange = { i, g ->
+            val gains = if (AudioSettings.presetId == "custom") AudioSettings.customGains else AudioSettings.currentGains.copyOf()
+            gains[i] = g
+            if (AudioSettings.presetId != "custom") AudioSettings.presetId = "custom"
+            AudioSettings.eqOn = true
+            AudioSettings.customGains = gains
+        }
+        seek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(s: SeekBar?, p: Int, user: Boolean) { if (user) elapsed.text = formatTime(p / 1000.0 * PlayerEngine.duration) }
+            override fun onStartTrackingTouch(s: SeekBar?) { scrubbing = true }
+            override fun onStopTrackingTouch(s: SeekBar?) { PlayerEngine.seek(seek.progress / 1000.0 * PlayerEngine.duration); scrubbing = false }
+        })
+        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob -> if (r - l != or_ - ol || b - t != ob - ot) root.post { layout() } }
+        act.onInsets { root.post { layout() } }
+        root.listen(Events.PLAYER) { refresh() }
+        root.listen(Events.SETTINGS) { refresh() }
+        root.listen(Events.TICK) { progress() }
+        root.listen(AudioSettings.CHANGED) { eqChanged() }
+        select(0)
+        return root
+    }
+
+    private fun place(v: View, x: Int, y: Int, w: Int, h: Int) {
+        val lp = v.layoutParams as FrameLayout.LayoutParams
+        lp.leftMargin = x; lp.topMargin = y; lp.width = w; lp.height = h; lp.gravity = Gravity.TOP or Gravity.START
+        v.layoutParams = lp
+    }
+
+    private fun layout() {
+        val w = root.width; val h = root.height
+        if (w == 0) return
+        place(closeB, act.insetLeft + 16.dp, maxOf(act.insetTop, 12.dp), 44.dp, 44.dp)
+        val landscape = w > h
+        val top = maxOf(act.insetTop, 12.dp) + 48.dp; val bottom = h - maxOf(act.insetBottom, 20.dp)
+        // Columna izquierda
+        val leftW = if (landscape) minOf(420.dp, (w * 0.4f).toInt()) else minOf(340.dp, (w * 0.44f).toInt())
+        val leftX = act.insetLeft + if (landscape) 56.dp else 28.dp
+        left.measure(View.MeasureSpec.makeMeasureSpec(leftW, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val lh = minOf(left.measuredHeight, bottom - top)
+        place(left, leftX, top + maxOf((bottom - top - lh) / 2, 0), leftW, lh)
+        // Columna derecha
+        val rx = leftX + leftW + if (landscape) 52.dp else 28.dp
+        val rw = w - act.insetRight - 28.dp - rx
+        val barY = maxOf(act.insetTop, 12.dp) + 5.dp
+        place(moreB, w - act.insetRight - 28.dp - 44.dp, barY, 44.dp, 34.dp)
+        place(outputB, w - act.insetRight - 28.dp - 44.dp - 46.dp, barY, 34.dp, 34.dp)
+        tabs[1].text = if (rw < 400.dp) "Cola" else "A continuación"
+        val natural = tabs.sumOf { it.paint.measureText(it.text.toString()).toInt() + 36.dp } + (tabs.size - 1) * 8.dp
+        var x = rx
+        for (t in tabs) {
+            val tw = if (natural > rw) (rw - (tabs.size - 1) * 8.dp) / tabs.size else t.paint.measureText(t.text.toString()).toInt() + 36.dp
+            place(t, x, top - 6.dp, tw, 34.dp); x += tw + 8.dp
+        }
+        val eqH = 132.dp
+        eqCard.visibility = if (tab == 2) View.GONE else View.VISIBLE
+        val cardBottom = if (tab == 2) bottom else bottom - eqH - 14.dp
+        place(card, rx, top + 42.dp, rw, cardBottom - top - 42.dp)
+        place(eqCard, rx, bottom - eqH, rw, eqH)
+    }
+
+    private fun select(i: Int) {
+        tab = i
+        tabs.forEachIndexed { k, b -> b.isOn = k == i }
+        embeddedView?.let { card.removeView(it) }; embeddedView = null
+        lyrics.visibility = if (i == 0) View.VISIBLE else View.GONE
+        when (i) {
+            0 -> lyrics.show(PlayerEngine.current)
+            1 -> embed(QueuePanel(act))
+            2 -> { val s = AudioScreen(act); s.embedded = true; embed(NavStack(act, s).host) }
+        }
+        refresh()
+        root.post { layout() }
+    }
+
+    private fun embed(v: View) { card.addView(v, FrameLayout.LayoutParams(MATCH, MATCH)); embeddedView = v }
+
+    private fun eqChanged() {
+        val th = Theme.current
+        eqGraph.gains = AudioSettings.currentGains
+        eqPreset.text = if (AudioSettings.eqOn) (EQPreset.all.firstOrNull { it.id == AudioSettings.presetId }?.name ?: "Personal") else "Apagado"
+        eqPreset.setTextColor(th.accentText); eqTitle.setTextColor(th.fg)
+        eqGraph.alpha = if (AudioSettings.eqOn) 1f else 0.5f
+    }
+
+    private fun refresh() {
+        val p = PlayerEngine; val th = Theme.current
+        titleL.setTextColor(th.fg); artistL.setTextColor(th.fg2); source.setTextColor(th.accentText)
+        elapsed.setTextColor(th.fg3); remaining.setTextColor(th.fg3)
+        seek.progressTintList = android.content.res.ColorStateList.valueOf(Theme.accent)
+        seek.progressBackgroundTintList = android.content.res.ColorStateList.valueOf(th.track)
+        seek.thumbTintList = android.content.res.ColorStateList.valueOf(th.fg)
+        listOf(play, prev, next, closeB, outputB).forEach { it.tint = th.fg }
+        outputB.background = roundRect(th.glass2, 17f.dp)
+        shuffleB.tint = if (p.shuffle) th.accentText else th.fg3
+        repeatB.tint = if (p.repeatMode == PlayerEngine.Repeat.OFF) th.fg3 else th.accentText
+        repeatOne.visibility = if (p.repeatMode == PlayerEngine.Repeat.ONE) View.VISIBLE else View.GONE
+        repeatOne.setTextColor(th.accentText)
+        play.iconDrawable = if (p.isPlaying) Icons.pause() else Icons.play()
+        lyrics.applyTheme()
+        eqChanged()
+        val t = p.current
+        if (t == null) { titleL.text = "Nada en reproducción"; artistL.text = null; source.text = null; return }
+        titleL.text = t.title
+        artistL.text = "${t.artist} — ${t.album}"
+        source.text = "${p.index + 1} DE ${p.queue.size} · ${t.originLabel()}"
+        art.load(t, 900, t.album)
+        if (tab == 0) lyrics.show(t)
+        progress()
+    }
+
+    private fun progress() {
+        if (scrubbing) return
+        val p = PlayerEngine
+        seek.progress = if (p.duration > 0) (p.currentTime / p.duration * 1000).toInt() else 0
+        if (tab == 0) lyrics.update(p.currentTime)
+        elapsed.text = formatTime(p.currentTime)
+        remaining.text = "-" + formatTime(maxOf(p.duration - p.currentTime, 0.0))
+    }
+
+    private fun showMore() {
+        val t = PlayerEngine.current ?: return
+        val album = LibraryStore.albums.firstOrNull { a -> a.tracks.any { it.id == t.id } }
+        val albumTracks = album?.tracks ?: listOf(t)
+        act.actionSheet("${t.title}\n${t.artist} — ${t.album}", listOf(
+            "Datos y carátula del álbum" to { album?.let { act.present(ScreenOverlay(act, AlbumMetadataScreen(act, it.tracks))) } ?: Unit },
+            "Agregar a una lista…" to { PlaylistPicker.present(act, listOf(t)) },
+            "Tocar el álbum completo" to { val i = albumTracks.indexOfFirst { it.id == t.id }; if (i >= 0) PlayerEngine.play(albumTracks, i) },
+            "Buscar la letra otra vez" to { LyricsStore.remove(t); select(0); lyrics.show(null); lyrics.show(t) },
+            "Temporizador para dormir" to { select(2) }
+        ))
+    }
+}
+
+/** La cola dentro de la tarjeta de Reproduciendo (tablet): tocar salta, arrastrar reordena, deslizar quita. */
+class QueuePanel(private val act: MainActivity) : FrameLayout(act) {
+    private val listV = androidx.recyclerview.widget.RecyclerView(act)
+    private val adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<androidx.recyclerview.widget.RecyclerView.ViewHolder>() {
+        override fun getItemCount() = PlayerEngine.queue.size
+        override fun onCreateViewHolder(p: android.view.ViewGroup, vt: Int) = object : androidx.recyclerview.widget.RecyclerView.ViewHolder(TrackRowView(act)) {}
+        override fun onBindViewHolder(h: androidx.recyclerview.widget.RecyclerView.ViewHolder, i: Int) {
+            val q = PlayerEngine.queue
+            val t = q[i]
+            val sub = if (i == PlayerEngine.index) "Sonando ahora" else if (i < PlayerEngine.index) "Ya sonó · ${t.artist}" else t.artist
+            (h.itemView as TrackRowView).bind(Row.Song(t, q, i, subtitle = sub), { PlayerEngine.jump(h.bindingAdapterPosition) }, { trackMenu(act, listOf(t)) })
+            h.itemView.alpha = if (i < PlayerEngine.index) 0.5f else 1f
+        }
+    }
+    init {
+        listV.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(act)
+        listV.adapter = adapter
+        listV.setPadding(0, 8.dp, 0, 8.dp); listV.clipToPadding = false
+        addView(listV, LayoutParams(MATCH, MATCH))
+        androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+            androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN, androidx.recyclerview.widget.ItemTouchHelper.LEFT) {
+            override fun getSwipeDirs(rv: androidx.recyclerview.widget.RecyclerView, vh: androidx.recyclerview.widget.RecyclerView.ViewHolder) =
+                if (vh.bindingAdapterPosition == PlayerEngine.index) 0 else super.getSwipeDirs(rv, vh)
+            override fun onMove(rv: androidx.recyclerview.widget.RecyclerView, a: androidx.recyclerview.widget.RecyclerView.ViewHolder, b: androidx.recyclerview.widget.RecyclerView.ViewHolder): Boolean {
+                PlayerEngine.move(a.bindingAdapterPosition, b.bindingAdapterPosition)
+                adapter.notifyItemMoved(a.bindingAdapterPosition, b.bindingAdapterPosition); return true
+            }
+            override fun onSwiped(vh: androidx.recyclerview.widget.RecyclerView.ViewHolder, dir: Int) { PlayerEngine.remove(vh.bindingAdapterPosition) }
+            override fun clearView(rv: androidx.recyclerview.widget.RecyclerView, vh: androidx.recyclerview.widget.RecyclerView.ViewHolder) { super.clearView(rv, vh); adapter.notifyDataSetChanged() }
+        }).attachToRecyclerView(listV)
+        listen(Events.PLAYER) { adapter.notifyDataSetChanged() }
+        listen(Events.SETTINGS) { adapter.notifyDataSetChanged() }
+        listV.post { (listV.layoutManager as androidx.recyclerview.widget.LinearLayoutManager).scrollToPositionWithOffset(PlayerEngine.index, 0) }
+    }
+}
