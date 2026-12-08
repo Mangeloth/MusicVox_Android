@@ -13,16 +13,17 @@ android {
         versionName "1.4.8"
     }
     signingConfigs {
+        // La llave NO vive en el repo: GitHub la escribe desde el secreto KEYSTORE_BASE64 y la contraseña viene de KEYSTORE_PASSWORD.
         stg {
             storeFile file('stg.keystore')
-            storePassword 'stgstg1'
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: ''
             keyAlias 'stg'
-            keyPassword 'stgstg1'
+            keyPassword System.getenv('KEYSTORE_PASSWORD') ?: ''
         }
     }
     buildTypes {
-        debug { signingConfig signingConfigs.stg }
-        release { minifyEnabled false; signingConfig signingConfigs.stg }
+        debug { if (file('stg.keystore').exists()) signingConfig signingConfigs.stg }
+        release { minifyEnabled false; if (file('stg.keystore').exists()) signingConfig signingConfigs.stg }
     }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = '17' }

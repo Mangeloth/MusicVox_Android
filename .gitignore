@@ -3,3 +3,7 @@ build/
 local.properties
 *.iml
 .idea/
+
+# Llaves de firma: nunca en el repo
+*.keystore
+*.jks
