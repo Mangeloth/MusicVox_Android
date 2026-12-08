@@ -138,7 +138,7 @@ object PlayerEngine {
     fun resume() {
         if (current == null) return
         val p = decks[active].player
-        if (decks[active].track == null || p.playbackState == Player.STATE_IDLE) { startCurrent(resumeAt = savedPosition); return }
+        if (decks[active].track == null || p.playbackState == Player.STATE_IDLE) { val at = savedPosition; savedPosition = 0.0; startCurrent(resumeAt = at); return }
         ensureService()
         p.volume = 1f
         p.play()

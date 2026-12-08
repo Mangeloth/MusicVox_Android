@@ -33,8 +33,11 @@ class RowAdapter(val act: MainActivity) : RecyclerView.Adapter<RecyclerView.View
     var onAlbum: ((Album) -> Unit)? = null
     var columns = 2
 
+    private val customTypes = java.util.IdentityHashMap<View, Int>()
+    private val customViews = HashMap<Int, View>()
+
     override fun getItemViewType(position: Int) = when (val r = rows[position]) {
-        is Row.Custom -> 1000 + position
+        is Row.Custom -> customTypes.getOrPut(r.view) { (1000 + customTypes.size).also { customViews[it] = r.view } }
         is Row.Song -> 1; is Row.AlbumTile -> 2; is Row.Item -> 3; is Row.Section -> 4
     }
     override fun getItemCount() = rows.size
@@ -43,7 +46,7 @@ class RowAdapter(val act: MainActivity) : RecyclerView.Adapter<RecyclerView.View
         val v: View = when (viewType) {
             1 -> TrackRowView(act); 2 -> AlbumTileView(act); 3 -> ItemRowView(act)
             4 -> act.semibold(13f).apply { setPadding(20.dp, 22.dp, 20.dp, 8.dp) }
-            else -> (rows.firstOrNull { it is Row.Custom && 1000 + rows.indexOf(it) == viewType } as Row.Custom).view.also { (it.parent as? ViewGroup)?.removeView(it) }
+            else -> customViews.getValue(viewType).also { (it.parent as? ViewGroup)?.removeView(it) }
         }
         if (v.layoutParams == null) v.layoutParams = RecyclerView.LayoutParams(MATCH, WRAP)
         return object : RecyclerView.ViewHolder(v) {}
@@ -185,7 +188,7 @@ abstract class ListScreen(act: MainActivity) : Screen(act) {
         buildHeader(header)
         adapter.rows = listOf(Row.Custom(header)) + rows()
         list.listen(Events.SETTINGS) { applyTheme(); adapter.notifyDataSetChanged() }
-        list.listen(Events.PLAYER) { adapter.notifyItemRangeChanged(1, adapter.itemCount) }
+        list.listen(Events.PLAYER) { if (adapter.itemCount > 1) adapter.notifyItemRangeChanged(1, adapter.itemCount - 1) }
         act.onInsets { list.setPadding(act.insetLeft, act.insetTop, act.insetRight, act.bottomChrome + 16.dp) }
         applyTheme()
         return list

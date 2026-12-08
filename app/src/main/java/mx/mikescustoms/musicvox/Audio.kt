@@ -86,7 +86,7 @@ class DeckProcessor : BaseAudioProcessor() {
     @Volatile var treble = 0.0
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) return AudioProcessor.AudioFormat.NOT_SET
         channels = inputAudioFormat.channelCount
         rate = inputAudioFormat.sampleRate
         z1 = Array(channels) { FloatArray(10) }; z2 = Array(channels) { FloatArray(10) }

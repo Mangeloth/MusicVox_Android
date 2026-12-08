@@ -152,6 +152,7 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
     private val shuffle = PillButton(act, "⤮  Aleatorio").apply { isOn = true }
     private val actions = act.hstack(10.dp)
     private val empty = InfoCard(act)
+    private val emptyWrap by lazy { android.widget.FrameLayout(act).apply { addView(empty); setPadding(20.dp, 12.dp, 20.dp, 0) } }
     private var songs: List<Track> = emptyList()
 
     override fun buildHeader(h: LinearLayout) {
@@ -180,8 +181,7 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
             if (!lib.hasPermission) { empty.title.text = "Sin permiso para tu música"; empty.body.text = "Toca aquí y activa «Música y audio» en los permisos de MusicVox." }
             else { empty.title.text = "Aún no hay música"; empty.body.text = "Copia canciones (MP3, M4A, FLAC, WAV…) a tu teléfono, por ejemplo a la carpeta Música, y vuelve a abrir MusicVox." }
             empty.setOnClickListener { if (!lib.hasPermission) act.openAppSettings() }
-            val wrap = android.widget.FrameLayout(act).apply { (empty.parent as? android.view.ViewGroup)?.removeView(empty); addView(empty); setPadding(20.dp, 12.dp, 20.dp, 0) }
-            return listOf(Row.Custom(wrap))
+            return listOf(Row.Custom(emptyWrap))
         }
         return when (mode) {
             0 -> songs.mapIndexed { i, t -> Row.Song(t, songs, i) }

@@ -77,6 +77,8 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
     private var centered = -1
     private val back = AlbumBackPanel(act)
     private var flipped: Int? = null
+    /** Se abrió solo al girar el teléfono. */
+    var auto = false
 
     override fun build(): View {
         val root = FrameLayout(act); root.isClickable = true

@@ -112,9 +112,9 @@ object LibraryStore {
         val cols = mutableListOf(
             MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM,
             MediaStore.Audio.Media.DURATION, MediaStore.Audio.Media.TRACK, MediaStore.Audio.Media.YEAR, MediaStore.Audio.Media.DATE_ADDED,
-            MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.MIME_TYPE, "album_artist"
+            MediaStore.Audio.Media.ALBUM_ID, MediaStore.Audio.Media.DATA, MediaStore.Audio.Media.MIME_TYPE
         )
-        if (Build.VERSION.SDK_INT >= 30) cols.add(MediaStore.Audio.Media.GENRE)
+        if (Build.VERSION.SDK_INT >= 30) { cols.add(MediaStore.Audio.Media.GENRE); cols.add(MediaStore.Audio.Media.ALBUM_ARTIST) }
         ctx.contentResolver.query(uri, cols.toTypedArray(), "${MediaStore.Audio.Media.IS_MUSIC} != 0", null, null)?.use { c ->
             fun s(col: String) = c.getColumnIndex(col).let { if (it < 0) null else c.getString(it) }
             fun l(col: String) = c.getColumnIndex(col).let { if (it < 0) 0L else c.getLong(it) }
@@ -128,7 +128,7 @@ object LibraryStore {
                     title = s(MediaStore.Audio.Media.TITLE)?.nonEmpty() ?: "Sin título",
                     artist = artist,
                     album = s(MediaStore.Audio.Media.ALBUM)?.nonEmpty() ?: "Álbum desconocido",
-                    albumArtist = s("album_artist")?.nonEmpty() ?: artist,
+                    albumArtist = (if (Build.VERSION.SDK_INT >= 30) s(MediaStore.Audio.Media.ALBUM_ARTIST)?.nonEmpty() else null) ?: artist,
                     genre = if (Build.VERSION.SDK_INT >= 30) s(MediaStore.Audio.Media.GENRE) ?: "" else "",
                     year = l(MediaStore.Audio.Media.YEAR).toInt(),
                     duration = l(MediaStore.Audio.Media.DURATION) / 1000.0,

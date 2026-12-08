@@ -168,7 +168,7 @@ class MainActivity : Activity() {
     private fun applyTheme() {
         val dark = Settings.dark
         WindowInsetsControllerCompat(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !dark && overlays.isEmpty() || (!dark)
+            isAppearanceLightStatusBars = !dark
             isAppearanceLightNavigationBars = !dark
         }
     }
@@ -200,7 +200,15 @@ class MainActivity : Activity() {
         moveTaskToBack(true)
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig) }
+    /** En teléfono, girar a horizontal abre el carrusel de portadas; volver a vertical lo cierra (como en iPhone). */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (newConfig.smallestScreenWidthDp >= 600) return
+        val top = overlays.lastOrNull()
+        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            if (top !is CoverFlowScreen && LibraryStore.albums.isNotEmpty()) present(CoverFlowScreen(this).also { it.auto = true })
+        } else if (top is CoverFlowScreen && top.auto) dismiss(top)
+    }
 
     // MARK: Permiso para leer la música
 

@@ -117,7 +117,7 @@ open class GlassLayout(ctx: Context, var radius: Float = 18f.dp) : FrameLayout(c
 
 class IconButton(ctx: Context, val icon: IconDrawable, sizeDp: Int = 44, iconDp: Int = 24) : FrameLayout(ctx) {
     private val img = ImageView(ctx)
-    var tint: Int = Color.WHITE; set(v) { field = v; icon.color = v }
+    var tint: Int = Color.WHITE; set(v) { field = v; iconDrawable.color = v }
     var iconDrawable: IconDrawable = icon; set(v) { field = v; v.color = tint; img.setImageDrawable(v) }
     init {
         img.setImageDrawable(icon)
