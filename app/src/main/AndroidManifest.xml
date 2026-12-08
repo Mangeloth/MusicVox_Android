@@ -38,6 +38,15 @@
             </intent-filter>
         </activity>
 
+        <!-- Para que la app de cámara guarde la foto de una portada en un archivo de MusicVox -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.archivos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/archivos" />
+        </provider>
+
         <service
             android:name=".PlaybackService"
             android:exported="true"

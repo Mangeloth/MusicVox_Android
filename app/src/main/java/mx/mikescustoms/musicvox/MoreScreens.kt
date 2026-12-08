@@ -17,7 +17,16 @@ import kotlin.math.sign
 
 /** Carrusel de portadas a pantalla completa (como el Cover Flow del iPod). Tocar una portada la voltea y muestra las canciones. */
 class CoverFlowScreen(act: MainActivity) : Overlay(act) {
-    private val albums = LibraryStore.albums
+    private val tablet = act.tabletChrome != null
+    // Tablet (carrusel de iPad): filtros, barra A–Z y álbum abierto como libro.
+    private enum class Kind { ALBUMS, ARTISTS, LISTS, RECENT }
+    private var kind = Kind.ALBUMS
+    private var albums: List<Album> = load()
+    private val filterRow = act.hstack(8.dp)
+    private val filterPills = listOf("Álbumes", "Artistas", "Listas", "Recientes").map { PillButton(act, it, 34) }
+    private val scrubber = AZScrubber(act)
+    private val book = AlbumBookPanel(act)
+    private val backView: View get() = if (tablet) book else back
     private lateinit var rv: RecyclerView
     private val titleL = act.label(20f, true).apply { gravity = Gravity.CENTER }
     private val artistL = act.label(15f).apply { gravity = Gravity.CENTER }
@@ -27,7 +36,6 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
     private var flipped: Int? = null
     /** Se abrió solo al girar el teléfono. */
     var auto = false
-    private val tablet = act.tabletChrome != null
     private val player = LandscapePlayerView(act)
     private val nowPill = PillButton(act, "Reproduciendo ›", 34)
     private val mini = MiniPlayer(act).apply { setOnClickListener { act.openNowPlaying() } }
@@ -65,13 +73,28 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
         root.addView(nowPill, FrameLayout.LayoutParams(WRAP, 34.dp, Gravity.TOP or Gravity.END))
         nowPill.setOnClickListener { showPlayer() }
         // Tablet: mini reproductor arriba a la derecha, como en iPad.
-        if (tablet) root.addView(mini, FrameLayout.LayoutParams(320.dp, 56.dp, Gravity.TOP or Gravity.END))
+        if (tablet) {
+            root.addView(mini, FrameLayout.LayoutParams(320.dp, 56.dp, Gravity.TOP or Gravity.END))
+            filterPills.forEachIndexed { i, b -> b.isOn = i == 0; b.setOnClickListener { setKind(Kind.values()[i]) }; filterRow.add(b, WRAP, 34.dp) }
+            root.addView(filterRow, FrameLayout.LayoutParams(WRAP, 34.dp))
+            scrubber.onLetter = { jump(it) }
+            root.addView(scrubber, FrameLayout.LayoutParams(MATCH, 52.dp, Gravity.BOTTOM))
+            book.visibility = View.GONE
+            root.addView(book, FrameLayout.LayoutParams(0, 0, Gravity.CENTER))
+            book.onClose = { unflip() }
+            book.onPick = { i -> flipped?.let { PlayerEngine.play(albums[it].tracks, i) }; picked() }
+            book.onPlay = { shuffled -> flipped?.let { k -> val t = albums[k].tracks; if (t.isNotEmpty()) { PlayerEngine.play(t, if (shuffled) t.indices.random() else 0, shuffled); picked() } } }
+            book.onEdit = { flipped?.let { k -> act.present(ScreenOverlay(act, AlbumMetadataScreen(act, albums[k].tracks))) } }
+            refreshScrubber()
+        }
         closeB.onTap { close() }
         act.onInsets {
             (closeB.layoutParams as FrameLayout.LayoutParams).apply { topMargin = act.insetTop + 4.dp; leftMargin = act.insetLeft + 12.dp }
             (nowPill.layoutParams as? FrameLayout.LayoutParams)?.apply { topMargin = act.insetTop + 10.dp; rightMargin = act.insetRight + 14.dp }
             (mini.layoutParams as? FrameLayout.LayoutParams)?.apply { topMargin = act.insetTop + 8.dp; rightMargin = act.insetRight + 18.dp }
-            (info.layoutParams as FrameLayout.LayoutParams).bottomMargin = act.insetBottom + 28.dp
+            (filterRow.layoutParams as? FrameLayout.LayoutParams)?.apply { topMargin = act.insetTop + 9.dp; leftMargin = act.insetLeft + 12.dp + 44.dp + 14.dp }
+            (scrubber.layoutParams as? FrameLayout.LayoutParams)?.apply { bottomMargin = act.insetBottom + 16.dp; leftMargin = act.insetLeft + 70.dp; rightMargin = act.insetRight + 70.dp }
+            (info.layoutParams as FrameLayout.LayoutParams).bottomMargin = act.insetBottom + if (tablet) 86.dp else 28.dp
             root.requestLayout()
         }
         root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
@@ -79,11 +102,23 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
                 val side = coverSide(); val pad = (root.width - side) / 2
                 rv.setPadding(pad, 0, pad, 0)
                 // Fila de portadas centrada entre el botón de arriba y el título del álbum.
-                val top = act.insetTop + if (tablet) 80.dp else 56.dp
-                val bottom = root.height - act.insetBottom - 28.dp - info.height - 12.dp
+                // En vertical no caben filtros y mini en la misma línea: el mini baja a una segunda línea.
+                val second = tablet && act.insetLeft + 70.dp + filterRow.width + 16.dp > root.width - act.insetRight - 18.dp - 320.dp
+                (mini.layoutParams as? FrameLayout.LayoutParams)?.topMargin = act.insetTop + if (second) 64.dp else 8.dp
+                mini.requestLayout()
+                val top = act.insetTop + if (tablet) (if (second && PlayerEngine.current != null) 148.dp else 80.dp) else 56.dp
+                val bottom = root.height - act.insetBottom - (if (tablet) 86.dp else 28.dp) - info.height - 12.dp
                 val rvH = side + 24.dp
                 (rv.layoutParams as FrameLayout.LayoutParams).apply { height = rvH; gravity = Gravity.TOP; topMargin = top + maxOf((bottom - top - rvH) / 2, 0) }
                 (back.layoutParams as FrameLayout.LayoutParams).apply { width = min(root.width - 48.dp, 420.dp); height = min(root.height - act.insetTop - act.insetBottom - 120.dp, 520.dp) }
+                if (tablet) {
+                    val portrait = root.height > root.width
+                    (book.layoutParams as FrameLayout.LayoutParams).apply {
+                        width = min(640.dp, (root.width * if (portrait) 0.88f else 0.7f).toInt())
+                        height = minOf(maxOf((rvH * if (portrait) 0.8f else 1f).toInt() + 30.dp, 400.dp), root.height - 140.dp, if (portrait) 600.dp else 470.dp)
+                    }
+                    book.requestLayout()
+                }
                 rv.adapter?.notifyDataSetChanged(); back.requestLayout()
                 val cur = PlayerEngine.current?.albumKey
                 val start = albums.indexOfFirst { it.key == cur }.coerceAtLeast(0)
@@ -94,6 +129,56 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
         root.listen(Events.PLAYER) { themeChanged() }
         themeChanged()
         return root
+    }
+
+    private fun load(): List<Album> {
+        val lib = LibraryStore
+        if (!tablet) return lib.albums
+        return when (kind) {
+            Kind.ALBUMS -> lib.albums.sortedWith(compareBy({ it.artist.lowercase() }, { it.title.lowercase() }))
+            Kind.ARTISTS -> lib.artists.sortedBy { it.name.lowercase() }.map { a ->
+                val t = a.tracks; Album("artist:" + a.name, a.name, "${t.size} ${if (t.size == 1) "canción" else "canciones"}", t.toMutableList())
+            }
+            Kind.LISTS -> (PlaylistStore.manual.map { p -> val t = p.tracks; Album("mylist:" + p.id, p.name, "Mi lista · ${t.size} canciones", t.toMutableList()) } +
+                SmartStore.smart.map { p -> val t = p.tracks(lib.tracks); Album("list:" + p.name, p.name, "Lista · ${t.size} canciones", t.toMutableList()) })
+                .filter { it.tracks.isNotEmpty() }
+            Kind.RECENT -> lib.albums.sortedByDescending { a -> a.tracks.maxOfOrNull { it.dateAdded } ?: 0L }.take(150)
+        }
+    }
+
+    /** Letra con la que se ordena cada portada (artista en álbumes, nombre en lo demás). */
+    private fun sortLetter(a: Album): String {
+        val text = if (kind == Kind.ALBUMS) a.artist else a.title
+        val f = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").take(1).uppercase()
+        return if (f.isEmpty() || !f[0].isLetter()) "#" else f
+    }
+
+    private fun setKind(k: Kind) {
+        if (k == kind || flipped != null) return
+        kind = k
+        filterPills.forEachIndexed { i, b -> b.isOn = i == k.ordinal }
+        albums = load(); centered = -1
+        rv.adapter?.notifyDataSetChanged()
+        (rv.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(0, 0)
+        rv.post { transform() }
+        if (albums.isEmpty()) { titleL.text = "Sin álbumes"; artistL.text = null }
+        refreshScrubber()
+    }
+
+    private fun refreshScrubber() {
+        if (!tablet) return
+        scrubber.visibility = if (kind == Kind.RECENT || albums.size < 8) View.GONE else View.VISIBLE
+        scrubber.available = albums.map { sortLetter(it) }.toSet()
+        if (centered in albums.indices) scrubber.current = sortLetter(albums[centered])
+    }
+
+    private fun jump(letter: String) {
+        val order = AZScrubber.LETTERS
+        val li = order.indexOf(letter); if (li < 0) return
+        // Primera portada con esa letra, o la siguiente que exista.
+        val idx = albums.indexOfFirst { order.indexOf(sortLetter(it)).coerceAtLeast(0) >= li }.let { if (it < 0) maxOf(albums.size - 1, 0) else it }
+        (rv.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(idx, 0)
+        rv.post { transform() }
     }
 
     private fun themeChanged() {
@@ -163,23 +248,29 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
         if (best != centered && best >= 0) {
             centered = best
             titleL.text = albums[best].title; artistL.text = albums[best].artist
+            if (tablet) scrubber.current = sortLetter(albums[best])
             rv.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
         }
     }
 
+    /** Para las capturas automáticas. */
+    fun demoFlip() = rv.post { if (albums.isNotEmpty()) flip(centered.coerceAtLeast(0)) }
+
     private fun flip(i: Int) {
         flipped = i
-        back.show(albums[i], { unflip() }) { picked() }
-        back.visibility = View.VISIBLE
+        if (tablet) book.show(albums[i], kind == Kind.ALBUMS || kind == Kind.RECENT) else back.show(albums[i], { unflip() }) { picked() }
+        val bv = backView
+        bv.visibility = View.VISIBLE
         themeChanged()
-        back.rotationY = -90f; back.cameraDistance = 8000 * act.resources.displayMetrics.density
-        back.animate().rotationY(0f).setDuration(320).start()
+        bv.rotationY = -90f; bv.cameraDistance = 8000 * act.resources.displayMetrics.density
+        bv.animate().rotationY(0f).setDuration(320).start()
         rv.animate().alpha(0.15f).setDuration(250).start()
     }
 
     private fun unflip() {
         flipped = null
-        back.animate().rotationY(90f).setDuration(250).withEndAction { back.visibility = View.GONE; back.rotationY = 0f }.start()
+        val bv = backView
+        bv.animate().rotationY(90f).setDuration(250).withEndAction { bv.visibility = View.GONE; bv.rotationY = 0f }.start()
         rv.animate().alpha(if (showingPlayer) 0f else 1f).setDuration(250).start()
         themeChanged()
     }
@@ -416,5 +507,129 @@ class LandscapePlayerView(private val act: MainActivity) : FrameLayout(act) {
     private fun showTimes(t: Double) {
         elapsed.text = formatTime(t)
         remaining.text = "-" + formatTime(maxOf(PlayerEngine.duration - t, 0.0))
+    }
+}
+
+/** Barra A–Z del carrusel en tablet: arrastrar el dedo salta a esa letra. */
+class AZScrubber(ctx: android.content.Context) : View(ctx) {
+    companion object { val LETTERS = listOf("#") + ('A'..'Z').map { it.toString() } }
+    var onLetter: ((String) -> Unit)? = null
+    var available = emptySet<String>(); set(v) { field = v; invalidate() }
+    var current = ""; set(v) { if (field != v) { field = v; invalidate() } }
+    private var last = ""
+    private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textAlign = android.graphics.Paint.Align.CENTER; textSize = 12f.dp }
+    private val r = android.graphics.RectF()
+    init { listen(Events.SETTINGS) { invalidate() } }
+    override fun onDraw(c: android.graphics.Canvas) {
+        val th = Theme.current
+        val step = width / LETTERS.size.toFloat()
+        p.color = th.track; r.set(0f, 6f.dp, width.toFloat(), 12f.dp); c.drawRoundRect(r, 3f.dp, 3f.dp, p)
+        val ci = LETTERS.indexOf(current)
+        if (ci >= 0) { p.color = th.fg2; val x = (ci + 0.5f) * step; r.set(x - 26f.dp, 0f, x + 26f.dp, 18f.dp); c.drawRoundRect(r, 9f.dp, 9f.dp, p) }
+        LETTERS.forEachIndexed { i, l ->
+            p.color = if (l == current) th.accentText else if (l in available) th.fg2 else withAlpha(th.fg3, 0.4f)
+            p.typeface = android.graphics.Typeface.create("sans-serif-medium", if (l == current) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            c.drawText(l, (i + 0.5f) * step, 22f.dp + 15f.dp, p)
+        }
+    }
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        if (e.action == android.view.MotionEvent.ACTION_DOWN) { last = ""; parent?.requestDisallowInterceptTouchEvent(true) }
+        if (e.action == android.view.MotionEvent.ACTION_DOWN || e.action == android.view.MotionEvent.ACTION_MOVE) {
+            val x = e.x.coerceIn(0f, width - 1f)
+            val l = LETTERS[(x / (width / LETTERS.size.toFloat())).toInt().coerceAtMost(LETTERS.size - 1)]
+            if (l != last) { last = l; current = l; onLetter?.invoke(l); performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK) }
+        }
+        return true
+    }
+}
+
+/** Álbum abierto «como libro» en el carrusel de tablet: datos a la izquierda, canciones a la derecha. */
+class AlbumBookPanel(val act: MainActivity) : GlassLayout(act, 18f.dp) {
+    private val art = ArtworkView(act, 10f.dp)
+    private val title = act.label(18f, true, 2)
+    private val artist = act.semibold(13f)
+    private val info = act.label(11f, false, 2)
+    private val play = PillButton(act, "Reproducir", 36).apply { isOn = true }
+    private val shuffle = PillButton(act, "Aleatorio", 36)
+    private val edit = act.semibold(13f).apply { text = "✎ Editar datos"; gravity = Gravity.CENTER }
+    private val flip = IconButton(act, Icons.flipBack(), 36)
+    private val divider = View(act)
+    private val list = act.vstack()
+    private val scroll = ScrollView(act).apply { addView(list); isVerticalScrollBarEnabled = false }
+    private var tracks: List<Track> = emptyList()
+    var onPick: ((Int) -> Unit)? = null
+    var onPlay: ((Boolean) -> Unit)? = null
+    var onEdit: (() -> Unit)? = null
+    var onClose: (() -> Unit)? = null
+
+    init {
+        isClickable = true
+        for (v in listOf(art, title, artist, info, play, shuffle, edit, flip, divider, scroll)) addView(v)
+        play.setOnClickListener { onPlay?.invoke(false) }
+        shuffle.setOnClickListener { onPlay?.invoke(true) }
+        edit.setOnClickListener { onEdit?.invoke() }
+        flip.onTap { onClose?.invoke() }
+        listen(Events.PLAYER) { rows() }
+    }
+
+    private fun at(v: View, x: Int, y: Int, w: Int, h: Int) {
+        v.measure(MeasureSpec.makeMeasureSpec(maxOf(w, 0), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxOf(h, 0), MeasureSpec.EXACTLY))
+        v.layout(x, y, x + w, y + h)
+    }
+    private fun fit(v: View, w: Int, max: Int): Int {
+        v.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(max, MeasureSpec.AT_MOST)); return minOf(v.measuredHeight, max)
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val W = r - l; val H = b - t
+        val lw = minOf(240.dp, (W * 0.4f).toInt())
+        val editOn = edit.visibility == View.VISIBLE
+        at(edit, 20.dp, H - 40.dp, lw - 40.dp, 28.dp)
+        val buttonsTop = (if (editOn) H - 40.dp - 44.dp else H - 56.dp) - 44.dp
+        val side = maxOf(minOf(lw - 76.dp, (H * 0.42f).toInt(), buttonsTop - 20.dp - 12.dp - 110.dp), 60.dp)
+        at(art, 20.dp, 20.dp, side, side)
+        at(flip, lw - 44.dp, 14.dp, 36.dp, 36.dp)
+        var y = 20.dp + side + 10.dp
+        for ((v, mh) in listOf(title to 46.dp, artist to 18.dp, info to 30.dp)) { val h = fit(v, lw - 40.dp, mh); at(v, 20.dp, y, lw - 40.dp, h); y += h + 3.dp }
+        val shY = if (editOn) H - 40.dp - 44.dp else H - 56.dp
+        at(shuffle, 20.dp, shY, lw - 40.dp, 36.dp)
+        at(play, 20.dp, shY - 44.dp, lw - 40.dp, 36.dp)
+        at(divider, lw, 0, maxOf(1, (0.5f.dp).toInt()), H)
+        at(scroll, lw + 6.dp, 0, W - lw - 12.dp, H)
+    }
+
+    fun show(a: Album, editable: Boolean) {
+        tracks = a.tracks
+        val th = Theme.current
+        art.load(a.tracks.firstOrNull(), 600, a.title)
+        title.text = a.title; artist.text = a.artist
+        val n = tracks.size
+        val year = tracks.map { it.year }.firstOrNull { it > 0 }
+        val genre = tracks.firstOrNull()?.genre?.nonEmpty()
+        val mins = (tracks.sumOf { it.duration } / 60).toInt()
+        info.text = listOfNotNull(genre, year?.toString(), "$n ${if (n == 1) "canción" else "canciones"}", "$mins min").joinToString(" · ")
+        edit.visibility = if (editable) View.VISIBLE else View.GONE
+        title.setTextColor(th.fg); artist.setTextColor(th.accentText); info.setTextColor(th.fg2)
+        edit.setTextColor(th.fg2); flip.tint = th.fg2
+        divider.setBackgroundColor(th.line)
+        rows()
+        requestLayout()
+        val cur = tracks.indexOfFirst { it.id == PlayerEngine.current?.id }
+        scroll.post { scroll.scrollTo(0, if (cur >= 0) maxOf(cur * 32.dp - scroll.height / 2, 0) else 0) }
+    }
+
+    private fun rows() {
+        val th = Theme.current
+        list.removeAllViews()
+        list.setPadding(0, 8.dp, 0, 8.dp)
+        tracks.forEachIndexed { i, t ->
+            val playing = PlayerEngine.current?.id == t.id
+            val r = act.hstack(10.dp).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(8.dp, 0, 8.dp, 0) }
+            r.add(act.semibold(12f).apply { text = "${i + 1}"; setTextColor(if (playing) th.accentText else th.fg3); gravity = Gravity.END }, 24.dp, WRAP)
+            r.add(act.label(14f).apply { text = t.title; setTextColor(if (playing) th.accentText else th.fg) }, 0, WRAP, 1f)
+            r.add(act.label(12f).apply { text = formatTime(t.duration); setTextColor(th.fg3) }, WRAP, WRAP)
+            r.setOnClickListener { onPick?.invoke(i) }
+            list.add(r, MATCH, 32.dp)
+        }
     }
 }

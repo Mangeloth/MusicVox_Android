@@ -94,7 +94,9 @@ class AlbumMetadataScreen(act: MainActivity, private val tracks: List<Track>) : 
         val paste = PillButton(act, "Pegar").apply { setOnClickListener { pasteCover() } }
         val embedded = PillButton(act, "De una canción").apply { setOnClickListener { pickEmbedded() } }
         removeCover.setOnClickListener { MetadataStore.removeCover(tracks); refreshHeader(); act.toast("Volvió la carátula original") }
-        val grid = pillGrid(listOf(photos, files, paste, embedded, removeCover), 2)
+        val hasCamera = act.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+        val camera = PillButton(act, "Cámara").apply { isEnabled = hasCamera; alpha = if (hasCamera) 1f else 0.4f; setOnClickListener { act.takePhoto { b -> b?.let { saveCover(it) } } } }
+        val grid = pillGrid(listOf(photos, camera, files, paste, embedded, removeCover), 2)
         val top = act.hstack(12.dp); top.add(coverPreview, 76.dp, 76.dp); top.add(grid, 0, WRAP, 1f)
         val s3 = act.vstack(10.dp)
         s3.add(top)
@@ -330,7 +332,7 @@ class CoverSourcesScreen(act: MainActivity) : FormScreen(act) {
         col.add(keyCard("Last.fm", "Ayuda con algunos discos que faltan en otros lados. Crea una «API account» en Last.fm (nombre y descripción cualquiera) y pega la «API key».",
             MetaSearch.lastfmKey, "API key", "https://www.last.fm/api/account/create") { MetaSearch.lastfmKey = it })
         col.add(section("Si no aparece en ninguna"), top = 8.dp)
-        col.add(card(block("Desde la pantalla del álbum", "En «3 · Carátula» puedes usar Fotos, Archivos, pegar una imagen o enlace copiado, la carátula que traiga una canción, o buscarla en Google."), 12.dp))
+        col.add(card(block("Desde la pantalla del álbum", "En «3 · Carátula» puedes usar Fotos, la cámara, Archivos, pegar una imagen o enlace copiado, la carátula que traiga una canción, o buscarla en Google."), 12.dp))
     }
 
     private fun block(t: String, d: String): View {

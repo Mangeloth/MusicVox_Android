@@ -6,7 +6,7 @@ adb shell mkdir -p /sdcard/Music/Demo
 adb push demo/. /sdcard/Music/Demo/ >/dev/null
 adb shell content call --method scan_volume --uri content://media --arg external_primary >/dev/null 2>&1
 sleep 5
-SCREENS="tab0 tab1 album tab2 tab3 now carrusel audio nube stats datos"
+SCREENS="tab0 tab1 album tab2 tab3 now carrusel carrusel_libro audio nube stats datos"
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 run() { # nombre tamaño densidad escala_letra
   NAME=$1; adb shell wm size $2; adb shell wm density $3; adb shell settings put system font_scale $4

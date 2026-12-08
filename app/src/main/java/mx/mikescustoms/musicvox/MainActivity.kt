@@ -288,6 +288,18 @@ class MainActivity : Activity() {
         startActivityForResult(Intent.createChooser(i, "Elegir imagen"), 41)
     }
 
+    /** Foto con la cámara para la portada de un disco. La app de cámara guarda la foto completa en un archivo nuestro. */
+    private var photoFile: java.io.File? = null
+    fun takePhoto(cb: (android.graphics.Bitmap?) -> Unit) {
+        imageCallback = cb
+        val f = java.io.File(cacheDir, "camara/portada.jpg").apply { parentFile?.mkdirs(); delete() }
+        photoFile = f
+        val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.archivos", f)
+        val i = Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE).putExtra(android.provider.MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try { startActivityForResult(i, 44) } catch (_: Exception) { imageCallback = null; toast("No hay una app de cámara") }
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         intent?.data?.let { CloudAuth.handleRedirect(it) }
@@ -306,6 +318,7 @@ class MainActivity : Activity() {
             what == "now" -> { playAlbum(); openNowPlaying() }
             what == "carrusel" -> present(CoverFlowScreen(this))
             what == "carrusel_rep" -> { playAlbum(); present(CoverFlowScreen(this).also { c -> mainHandler.postDelayed({ c.showPlayer() }, 600) }) }
+            what == "carrusel_libro" -> present(CoverFlowScreen(this).also { c -> mainHandler.postDelayed({ c.demoFlip() }, 900) })
             what == "audio" -> present(ScreenOverlay(this, AudioScreen(this)))
             what == "nube" -> present(ScreenOverlay(this, CloudScreen(this)))
             what == "stats" -> present(ScreenOverlay(this, StatsScreen(this)))
@@ -335,6 +348,20 @@ class MainActivity : Activity() {
             data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
             Importer.run(this, uris)
             return
+        }
+        if (requestCode == 44) {
+            val cb = imageCallback; imageCallback = null
+            val f = photoFile
+            val bmp = if (resultCode == RESULT_OK && f != null && f.length() > 0) {
+                // Reduce la foto a un tamaño de portada (las de cámara pesan mucho) y la endereza.
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(f.path, o)
+                var s = 1; while (maxOf(o.outWidth, o.outHeight) / (s * 2) >= 1400) s *= 2
+                val raw = android.graphics.BitmapFactory.decodeFile(f.path, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })
+                val rot = try { when (androidx.exifinterface.media.ExifInterface(f.path).getAttributeInt(androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f } } catch (_: Exception) { 0f }
+                if (raw != null && rot != 0f) android.graphics.Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, android.graphics.Matrix().apply { postRotate(rot) }, true) else raw
+            } else null
+            cb?.invoke(bmp); return
         }
         if (requestCode == 41) {
             val cb = imageCallback; imageCallback = null
