@@ -169,6 +169,7 @@ class MainActivity : Activity() {
         rootLayout.listen(Events.PLAYER) { playerChanged() }
         applyTheme()
         requestLibrary()
+        intent?.getStringExtra("demo")?.let { d -> mainHandler.postDelayed({ demo(d) }, 2500) }
     }
 
     fun currentStack() = stacks[selected]
@@ -285,6 +286,26 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         intent?.data?.let { CloudAuth.handleRedirect(it) }
+        intent?.getStringExtra("demo")?.let { demo(it) }
+    }
+
+    /** Solo en compilaciones de prueba: abre una pantalla concreta para las capturas automáticas. */
+    fun demo(what: String) {
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        while (overlays.isNotEmpty()) { val o = overlays.removeAt(overlays.size - 1); o.root?.let { rootLayout.removeView(it) } }
+        val album = LibraryStore.albums.firstOrNull()
+        fun playAlbum() { album?.let { if (PlayerEngine.current == null) PlayerEngine.play(it.tracks, 0) } }
+        when {
+            what.startsWith("tab") -> { stacks.forEach { it.popToRoot() }; select(what.removePrefix("tab").toInt()) }
+            what == "album" -> album?.let { select(1); currentStack().push(AlbumScreen(this, it)) }
+            what == "now" -> { playAlbum(); openNowPlaying() }
+            what == "carrusel" -> present(CoverFlowScreen(this))
+            what == "carrusel_rep" -> { playAlbum(); present(CoverFlowScreen(this).also { c -> mainHandler.postDelayed({ c.showPlayer() }, 600) }) }
+            what == "audio" -> present(ScreenOverlay(this, AudioScreen(this)))
+            what == "nube" -> present(ScreenOverlay(this, CloudScreen(this)))
+            what == "stats" -> present(ScreenOverlay(this, StatsScreen(this)))
+            what == "datos" -> album?.let { present(ScreenOverlay(this, AlbumMetadataScreen(this, it.tracks))) }
+        }
     }
 
     /** Elegir canciones para importar (Archivos, Drive, USB…). */
