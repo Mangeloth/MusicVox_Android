@@ -407,12 +407,12 @@ class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
     private val eqTitle = act.semibold(13f).apply { text = "Ecualizador" }
     private val eqPreset = act.semibold(12f).apply { gravity = Gravity.END }
     private var tab = 0
+    private lateinit var box: FrameLayout
     private var scrubbing = false
-    private lateinit var root: FrameLayout
 
     override fun build(): View {
-        root = FrameLayout(act); root.isClickable = true
-        root.addView(STGBackgroundView(act), FrameLayout.LayoutParams(MATCH, MATCH))
+        box = FrameLayout(act); box.isClickable = true
+        box.addView(STGBackgroundView(act), FrameLayout.LayoutParams(MATCH, MATCH))
         val artBox = object : FrameLayout(act) { override fun onMeasure(w: Int, h: Int) = super.onMeasure(w, w) }
         artBox.addView(art, FrameLayout.LayoutParams(MATCH, MATCH))
         left.add(artBox, bottom = 12.dp)
@@ -424,19 +424,19 @@ class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
         val controls = act.hstack()
         listOf(shuffleB, prev, play, next, repeatB).forEachIndexed { i, b -> if (i > 0) controls.add(View(act), 0, 1, 1f); controls.add(b, WRAP, WRAP) }
         left.add(controls)
-        root.addView(left, FrameLayout.LayoutParams(100, WRAP))
-        tabs.forEachIndexed { i, b -> b.setOnClickListener { select(i) }; root.addView(b, FrameLayout.LayoutParams(WRAP, 34.dp)) }
-        root.addView(outputB, FrameLayout.LayoutParams(34.dp, 34.dp))
-        root.addView(moreB, FrameLayout.LayoutParams(44.dp, 34.dp))
+        box.addView(left, FrameLayout.LayoutParams(100, WRAP))
+        tabs.forEachIndexed { i, b -> b.setOnClickListener { select(i) }; box.addView(b, FrameLayout.LayoutParams(WRAP, 34.dp)) }
+        box.addView(outputB, FrameLayout.LayoutParams(34.dp, 34.dp))
+        box.addView(moreB, FrameLayout.LayoutParams(44.dp, 34.dp))
         card.addView(lyrics, FrameLayout.LayoutParams(MATCH, MATCH).apply { setMargins(12.dp, 12.dp, 12.dp, 12.dp) })
-        root.addView(card, FrameLayout.LayoutParams(100, 100))
+        box.addView(card, FrameLayout.LayoutParams(100, 100))
         val eqCol = act.vstack(2.dp).apply { setPadding(10.dp, 12.dp, 10.dp, 6.dp) }
         val eqHead = act.hstack(); eqHead.add(eqTitle, 0, WRAP, 1f); eqHead.add(eqPreset, 0, WRAP, 1f)
         eqHead.setPadding(8.dp, 0, 8.dp, 0)
         eqCol.add(eqHead); eqCol.add(eqGraph, MATCH, 0, 1f)
         eqCard.addView(eqCol, FrameLayout.LayoutParams(MATCH, MATCH))
-        root.addView(eqCard, FrameLayout.LayoutParams(100, 132.dp))
-        root.addView(closeB, FrameLayout.LayoutParams(44.dp, 44.dp))
+        box.addView(eqCard, FrameLayout.LayoutParams(100, 132.dp))
+        box.addView(closeB, FrameLayout.LayoutParams(44.dp, 44.dp))
 
         closeB.onTap { close() }
         play.onTap { PlayerEngine.togglePlay() }
@@ -458,14 +458,14 @@ class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
             override fun onStartTrackingTouch(s: SeekBar?) { scrubbing = true }
             override fun onStopTrackingTouch(s: SeekBar?) { PlayerEngine.seek(seek.progress / 1000.0 * PlayerEngine.duration); scrubbing = false }
         })
-        root.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob -> if (r - l != or_ - ol || b - t != ob - ot) root.post { layout() } }
-        act.onInsets { root.post { layout() } }
-        root.listen(Events.PLAYER) { refresh() }
-        root.listen(Events.SETTINGS) { refresh() }
-        root.listen(Events.TICK) { progress() }
-        root.listen(AudioSettings.CHANGED) { eqChanged() }
+        box.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or_, ob -> if (r - l != or_ - ol || b - t != ob - ot) box.post { layout() } }
+        act.onInsets { box.post { layout() } }
+        box.listen(Events.PLAYER) { refresh() }
+        box.listen(Events.SETTINGS) { refresh() }
+        box.listen(Events.TICK) { progress() }
+        box.listen(AudioSettings.CHANGED) { eqChanged() }
         select(0)
-        return root
+        return box
     }
 
     private fun place(v: View, x: Int, y: Int, w: Int, h: Int) {
@@ -475,7 +475,7 @@ class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
     }
 
     private fun layout() {
-        val w = root.width; val h = root.height
+        val w = box.width; val h = box.height
         if (w == 0) return
         place(closeB, act.insetLeft + 16.dp, maxOf(act.insetTop, 12.dp), 44.dp, 44.dp)
         val landscape = w > h
@@ -517,7 +517,7 @@ class TabletNowPlayingScreen(act: MainActivity) : Overlay(act) {
             2 -> { val s = AudioScreen(act); s.embedded = true; embed(NavStack(act, s).host) }
         }
         refresh()
-        root.post { layout() }
+        box.post { layout() }
     }
 
     private fun embed(v: View) { card.addView(v, FrameLayout.LayoutParams(MATCH, MATCH)); embeddedView = v }
