@@ -15,58 +15,6 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sign
 
-/** Datos del álbum: corregir título, artista, año, género y carátula. Solo en MusicVox, no en tus archivos. */
-class AlbumMetadataScreen(act: MainActivity, private val album: Album) : FormScreen(act) {
-    override val title = "Datos del álbum"
-    private val art = ArtworkView(act, 14f.dp)
-    private val fields = mutableListOf<EditText>()
-
-    override fun fill() {
-        val rep = album.first
-        col.add(note("Todo se guarda al momento y solo en MusicVox, no dentro de tus archivos. Puedes restaurar cuando quieras."))
-        col.addView(art, LinearLayout.LayoutParams(200.dp, 200.dp).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        art.load(rep, 900, album.title)
-        val cr = act.hstack(8.dp)
-        cr.add(PillButton(act, "Elegir foto…").apply { setOnClickListener { act.pickImage { b -> if (b != null) { MetadataStore.setCover(b, album.tracks); art.load(rep, 900, album.title); act.toast("Carátula guardada") } } } }, 0, 36.dp, 1f)
-        val rm = PillButton(act, "Quitar la mía").apply { setOnClickListener { MetadataStore.removeCover(album.tracks); art.load(rep, 900, album.title); visibility = View.GONE } }
-        rm.visibility = if (MetadataStore.hasCover(album.tracks)) View.VISIBLE else View.GONE
-        cr.add(rm, 0, 36.dp, 1f)
-        col.add(cr)
-        col.add(section("Datos"))
-        val titleF = field("Álbum", rep.album, InputType.TYPE_CLASS_TEXT)
-        val artistF = field("Artista del álbum", rep.albumArtist, InputType.TYPE_CLASS_TEXT)
-        val yearF = field("Año", if (rep.year > 0) "${rep.year}" else "", InputType.TYPE_CLASS_NUMBER)
-        val genreF = field("Género", rep.genre, InputType.TYPE_CLASS_TEXT)
-        col.add(PillButton(act, "Guardar datos", 40).apply {
-            isOn = true
-            setOnClickListener {
-                val t = titleF.text.toString().trim(); val a = artistF.text.toString().trim()
-                val y = yearF.text.toString().toIntOrNull(); val g = genreF.text.toString().trim()
-                MetadataStore.update(album.tracks) { o, tr ->
-                    if (t.isNotEmpty() && t != tr.album) o.album = t
-                    if (a.isNotEmpty() && a != tr.albumArtist) o.albumArtist = a
-                    if (y != null && y != tr.year) o.year = y
-                    if (g != tr.genre) o.genre = g
-                }
-                act.toast("Datos guardados")
-            }
-        }, MATCH, 40.dp)
-        col.add(section("Restaurar"))
-        col.add(PillButton(act, "Quitar todo lo que cambió MusicVox").apply {
-            setOnClickListener { act.confirm("¿Restaurar el álbum?", "Vuelven los datos y la carátula originales de tus archivos.", "Restaurar") { MetadataStore.restore(album.tracks, act); pop() } }
-        }, MATCH, 36.dp)
-    }
-
-    private fun field(label: String, value: String, type: Int): EditText {
-        val l = act.label(12f).apply { text = label }
-        val e = EditText(act).apply { setText(value); setSingleLine(); inputType = type; textSize = 16f; setPadding(14.dp, 0, 14.dp, 0) }
-        themed { val th = Theme.current; l.setTextColor(th.fg2); e.setTextColor(th.fg); e.background = roundRect(th.glass2, 12f.dp) }
-        col.add(l); col.add(e, MATCH, 44.dp)
-        fields.add(e)
-        return e
-    }
-}
-
 /** Carrusel de portadas a pantalla completa (como el Cover Flow del iPod). Tocar una portada la voltea y muestra las canciones. */
 class CoverFlowScreen(act: MainActivity) : Overlay(act) {
     private val albums = LibraryStore.albums

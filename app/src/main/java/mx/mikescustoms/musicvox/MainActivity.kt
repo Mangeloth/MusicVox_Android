@@ -24,6 +24,7 @@ class MusicVoxApp : Application() {
         super.onCreate()
         Settings.init(this); AudioSettings.init(this); Loudness.init(this)
         ArtworkCache.ctx = this
+        MetaSearch.init(this); CloudStore.init(this)
         MetadataStore.init(this); PlayStats.init(this); PlaylistStore.init(this); SmartStore.init(this)
         PlayerEngine.init(this)
     }
@@ -112,6 +113,8 @@ class MainActivity : Activity() {
         tabBar = TabBar(this) { select(it) }
         rootLayout.addView(tabBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         setContentView(rootLayout)
+        intent?.data?.let { CloudAuth.handleRedirect(it) }
+        mainHandler.postDelayed({ CloudStore.autoSync() }, 4000)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, ins ->
             val bars = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -224,7 +227,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         LibraryStore.hasPermission = checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
-        if (LibraryStore.hasPermission) LibraryStore.reload(this) else Events.post(Events.LIBRARY)
+        LibraryStore.reload(this)
     }
 
     fun openAppSettings() {
@@ -233,15 +236,41 @@ class MainActivity : Activity() {
 
     // Resultado del selector de imágenes (portadas).
     private var imageCallback: ((android.graphics.Bitmap?) -> Unit)? = null
-    fun pickImage(cb: (android.graphics.Bitmap?) -> Unit) {
+    fun pickImage(files: Boolean = false, cb: (android.graphics.Bitmap?) -> Unit) {
         imageCallback = cb
-        val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        val i = if (files) Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "image/*" }
+                else Intent(Intent.ACTION_PICK).apply { type = "image/*" }
         startActivityForResult(Intent.createChooser(i, "Elegir imagen"), 41)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        intent?.data?.let { CloudAuth.handleRedirect(it) }
+    }
+
+    /** Elegir canciones para importar (Archivos, Drive, USB…). */
+    fun importMusic() {
+        if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 43)
+            toast("Da permiso para guardar y vuelve a tocar «Importar»")
+            return
+        }
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE); type = "audio/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        try { startActivityForResult(i, 42) } catch (_: Exception) { toast("No hay una app de archivos disponible") }
     }
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42) {
+            if (resultCode != RESULT_OK || data == null) return
+            val uris = mutableListOf<android.net.Uri>()
+            data.clipData?.let { c -> for (i in 0 until c.itemCount) uris.add(c.getItemAt(i).uri) } ?: data.data?.let { uris.add(it) }
+            Importer.run(this, uris)
+            return
+        }
         if (requestCode == 41) {
             val cb = imageCallback; imageCallback = null
             val uri = data?.data

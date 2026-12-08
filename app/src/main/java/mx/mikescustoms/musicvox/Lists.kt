@@ -93,7 +93,9 @@ class TrackRowView(ctx: Context) : LinearLayout(ctx) {
         title.text = tr.title
         title.setTextColor(if (isCurrent) t.accentText else t.fg)
         sub.text = r.subtitle ?: "${tr.artist} · ${tr.album}"; sub.setTextColor(t.fg2)
-        dur.text = formatTime(tr.duration); dur.setTextColor(t.fg3)
+        val d = formatTime(tr.duration)
+        dur.text = if (tr.isCloud) (if (tr.isRemote) "☁\uFE0E " else if (CloudStore.isPinned(tr.id)) "⬇\uFE0E " else "") + d else d
+        dur.setTextColor(t.fg3)
         if (r.numbered) { art.visibility = GONE; num.visibility = VISIBLE; num.text = if (tr.trackNumber > 0) "${tr.trackNumber}" else "•"; num.setTextColor(if (isCurrent) t.accentText else t.fg3) }
         else { art.visibility = VISIBLE; num.visibility = GONE; art.load(tr, 120, tr.album) }
         setOnClickListener { tap() }

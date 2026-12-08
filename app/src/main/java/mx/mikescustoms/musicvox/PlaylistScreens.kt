@@ -145,6 +145,7 @@ class ManualPlaylistScreen(act: MainActivity, private val p: ManualPlaylist) : L
         r1.add(PillButton(act, "Reproducir", 40).apply { isOn = true; setOnClickListener { if (p.tracks.isNotEmpty()) PlayerEngine.play(p.tracks) } }, 0, 40.dp, 1f)
         r1.add(PillButton(act, "Aleatorio", 40).apply { setOnClickListener { val t = p.tracks; if (t.isNotEmpty()) PlayerEngine.play(t, t.indices.random(), true) } }, 0, 40.dp, 1f)
         h.add(r1, top = 8.dp)
+        offlineButton(act) { p.tracks }?.let { h.add(it, MATCH, 36.dp, top = 4.dp) }
         val r2 = act.hstack(12.dp)
         r2.add(PillButton(act, "+ Agregar").apply { setOnClickListener { openPicker() } }, 0, 36.dp, 1f)
         r2.add(PillButton(act, "Editar").apply { setOnClickListener { editMenu() } }, 0, 36.dp, 1f)

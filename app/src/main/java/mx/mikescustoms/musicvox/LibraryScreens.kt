@@ -157,7 +157,8 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
 
     override fun buildHeader(h: LinearLayout) {
         val carousel = act.semibold(15f).apply { text = "Carrusel"; setOnClickListener { act.present(CoverFlowScreen(act)) } }
-        trailing.addView(carousel)
+        val importBtn = act.semibold(15f).apply { text = "Importar"; setOnClickListener { act.importMusic() } }
+        trailing.addView(importBtn); trailing.addView(carousel)
         h.add(count)
         h.add(segments, top = 4.dp)
         h.add(search)
@@ -179,7 +180,7 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
         playAll.text = if (q.isEmpty()) "Reproducir todo" else "Reproducir ${songs.size}"
         if (isEmpty) {
             if (!lib.hasPermission) { empty.title.text = "Sin permiso para tu música"; empty.body.text = "Toca aquí y activa «Música y audio» en los permisos de MusicVox." }
-            else { empty.title.text = "Aún no hay música"; empty.body.text = "Copia canciones (MP3, M4A, FLAC, WAV…) a tu teléfono, por ejemplo a la carpeta Música, y vuelve a abrir MusicVox." }
+            else { empty.title.text = "Aún no hay música"; empty.body.text = "Copia canciones (MP3, M4A, FLAC, WAV…) a la carpeta Música de tu teléfono, o toca «Importar» para traerlas desde Archivos, Drive o una memoria USB." }
             empty.setOnClickListener { if (!lib.hasPermission) act.openAppSettings() }
             return listOf(Row.Custom(emptyWrap))
         }
@@ -206,7 +207,7 @@ class LibraryScreen(act: MainActivity) : ListScreen(act) {
         super.applyTheme()
         val t = Theme.current
         count.setTextColor(t.fg2)
-        (trailing.getChildAt(0) as? TextView)?.setTextColor(t.accentText)
+        for (i in 0 until trailing.childCount) (trailing.getChildAt(i) as? TextView)?.setTextColor(t.accentText)
     }
 
     init { adapter.onAlbum = { push(AlbumScreen(act, it)) } }
@@ -223,6 +224,7 @@ open class TrackListScreen(act: MainActivity, override val title: String, privat
         val shuf = PillButton(act, "⤮  Aleatorio").apply { isOn = true; setOnClickListener { if (tracks.isNotEmpty()) PlayerEngine.play(tracks, tracks.indices.random(), true) } }
         row.add(play, 0, 36.dp, 1f); row.add(shuf, 0, 36.dp, 1f)
         h.add(row, top = 6.dp)
+        offlineButton(act) { tracks }?.let { h.add(it, MATCH, 36.dp, top = 4.dp) }
     }
     override fun rows(): List<Row> = tracks.mapIndexed { i, t -> Row.Song(t, tracks, i, numbered) }
     override fun applyTheme() { super.applyTheme(); sub.setTextColor(Theme.current.fg2) }
@@ -235,7 +237,7 @@ class AlbumScreen(act: MainActivity, val album: Album) : ListScreen(act) {
     private val info = act.label(14f, false, 3)
     override fun buildHeader(h: LinearLayout) {
         titleView.maxLines = 3; titleView.textSize = 24f
-        trailing.addView(act.semibold(15f).apply { text = "Editar"; setOnClickListener { push(AlbumMetadataScreen(act, album)) } })
+        trailing.addView(act.semibold(15f).apply { text = "Editar"; setOnClickListener { push(AlbumMetadataScreen(act, album.tracks)) } })
         h.addView(art, 0, LinearLayout.LayoutParams(220.dp, 220.dp).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 4.dp; bottomMargin = 8.dp })
         art.load(album.first, 900, album.title)
         h.add(info)
@@ -243,6 +245,7 @@ class AlbumScreen(act: MainActivity, val album: Album) : ListScreen(act) {
         row.add(PillButton(act, "Reproducir").apply { setOnClickListener { PlayerEngine.play(album.tracks, 0) } }, 0, 36.dp, 1f)
         row.add(PillButton(act, "⤮  Aleatorio").apply { isOn = true; setOnClickListener { PlayerEngine.play(album.tracks, album.tracks.indices.random(), true) } }, 0, 36.dp, 1f)
         h.add(row, top = 6.dp)
+        offlineButton(act) { album.tracks }?.let { h.add(it, MATCH, 36.dp, top = 4.dp) }
         h.listen(Events.LIBRARY) { art.load(album.first, 900, album.title); reload() }
     }
     override fun rows(): List<Row> {

@@ -267,7 +267,8 @@ class NowPlayingScreen(act: MainActivity) : Overlay(act) {
         if (t.genre.isNotEmpty()) row("Género", t.genre)
         if (t.trackNumber > 0) row("Pista", if (t.discNumber > 1) "${t.trackNumber} · disco ${t.discNumber}" else "${t.trackNumber}")
         row("Duración", formatTime(t.duration))
-        row("Formato", if (t.format.isEmpty()) "Archivo" else "${t.format} · Archivo")
+        val origin = if (t.isCloud) "Nube" else "Archivo"
+        row("Formato", if (t.format.isEmpty()) origin else "${t.format} · $origin")
         val plays = PlayStats.plays(t.id)
         row("Reproducciones", if (plays == 0) "Primera vez" else "$plays")
         PlayStats.lastPlayed(t.id)?.let { row("Última vez", DateFormat.getDateInstance(DateFormat.MEDIUM, Locale("es", "MX")).format(Date(it))) }
@@ -306,7 +307,7 @@ class NowPlayingScreen(act: MainActivity) : Overlay(act) {
         val album = LibraryStore.albums.firstOrNull { a -> a.tracks.any { it.id == t.id } }
         val albumTracks = album?.tracks ?: listOf(t)
         act.actionSheet("${t.title}\n${t.artist} — ${t.album}", listOf(
-            "Datos y carátula del álbum" to { album?.let { act.present(ScreenOverlay(act, AlbumMetadataScreen(act, it))) } ?: Unit },
+            "Datos y carátula del álbum" to { album?.let { act.present(ScreenOverlay(act, AlbumMetadataScreen(act, it.tracks))) } ?: Unit },
             "Agregar a una lista…" to { PlaylistPicker.present(act, listOf(t)) },
             "Tocar el álbum completo" to { val i = albumTracks.indexOfFirst { it.id == t.id }; if (i >= 0) PlayerEngine.play(albumTracks, i) },
             "Buscar la letra otra vez" to { LyricsStore.remove(t); if (!showingLyrics) toggleLyrics() else lyrics.show(t) },
@@ -320,7 +321,7 @@ class NowPlayingScreen(act: MainActivity) : Overlay(act) {
         if (t == null) { titleL.text = "Nada en reproducción"; artistL.text = null; return }
         titleL.text = t.title
         artistL.text = "${t.artist} — ${t.album}"
-        source.text = "ARCHIVO" + if (t.format.isNotEmpty()) " · ${t.format}" else ""
+        source.text = t.originLabel() + if (t.format.isNotEmpty() && !t.isRemote) " · ${t.format}" else ""
         if (shownId != t.id || art.drawable == null) { art.load(t, 900, t.album) }
         if (shownId != t.id) { shownId = t.id; loadNeighbors() }
         if (flipped) fillBack(t)

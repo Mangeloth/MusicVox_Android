@@ -77,7 +77,7 @@ abstract class FormScreen(act: MainActivity) : Screen(act) {
 
     fun menuRow(title: String, detail: String, action: () -> Unit): View {
         val t = act.semibold(16f).apply { text = title }
-        val d = act.label(12f, false, 4).apply { text = detail }
+        val d = act.label(12f, false, 4).apply { text = detail; if (detail.isEmpty()) visibility = View.GONE }
         val ch = act.label(24f).apply { text = "›" }
         val texts = act.vstack(2.dp); texts.add(t); texts.add(d)
         val row = act.hstack(10.dp); row.add(texts, 0, WRAP, 1f); row.add(ch, WRAP, WRAP)
@@ -117,9 +117,13 @@ class SettingsScreen(act: MainActivity) : FormScreen(act) {
         col.add(card(divided(
             menuRow("Apariencia", "Tema, fondo animado, paleta y modo ligero") { push(AppearanceScreen(act)) },
             menuRow("Audio", "Ecualizador, fundido, volumen parejo, velocidad y temporizador") { push(AudioScreen(act)) },
+            menuRow("Completar biblioteca", "Buscar carátulas y datos faltantes en internet") { push(BulkMetadataScreen(act)) },
+            menuRow("Música en la nube", "Dropbox, Google Drive, OneDrive y WebDAV (Nextcloud, discos en red)") { push(CloudScreen(act)) },
+            menuRow("Fuentes de carátulas", "Deezer, iTunes, MusicBrainz, Discogs y Last.fm") { push(CoverSourcesScreen(act)) },
             menuRow("Estadísticas", "Lo que más escuchas y cuánto tiempo") { push(StatsScreen(act)) }
         )))
         col.add(card(divided(
+            menuRow("Importar canciones", "Desde Archivos, Google Drive o una memoria USB") { act.importMusic() },
             menuRow("Volver a leer la biblioteca", "Si agregaste música y no aparece") {
                 val before = LibraryStore.tracks.map { it.id }.toSet()
                 act.toast("Leyendo tu biblioteca…")
@@ -136,6 +140,7 @@ class SettingsScreen(act: MainActivity) : FormScreen(act) {
                     act.toast(msg)
                 }
             },
+            menuRow("Borrar caché de audio", "Copias temporales de canciones de la nube") { CloudStore.clearCache(); act.toast("Caché borrada") },
             menuRow("Permisos", "Música y notificaciones de MusicVox") { act.openAppSettings() }
         )))
         val v = act.packageManager.getPackageInfo(act.packageName, 0).versionName

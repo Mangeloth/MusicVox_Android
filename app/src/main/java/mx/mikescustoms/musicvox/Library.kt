@@ -13,10 +13,10 @@ import android.util.Size
 import java.text.Normalizer
 import java.util.concurrent.Executors
 
-/** Una canción de la biblioteca (archivos del teléfono, vía MediaStore). */
+/** Una canción de la biblioteca (archivos del teléfono vía MediaStore, o de la nube). */
 class Track(
     val id: String,
-    val uri: Uri,
+    private val fileUri: Uri,
     var title: String,
     var artist: String,
     var album: String,
@@ -29,8 +29,12 @@ class Track(
     val dateAdded: Long,
     val albumId: Long,
     val path: String,
-    val mime: String
+    val mime: String,
+    val cloud: CloudFile? = null
 ) {
+    companion object
+    /** Dónde está el audio. En la nube: el archivo bajado (o vacío si aún no está). */
+    val uri: Uri get() = cloud?.let { f -> CloudStore.localFile(f)?.let { Uri.fromFile(it) } ?: Uri.EMPTY } ?: fileUri
     val albumKey get() = (albumArtist + "\u0001" + album).lowercase()
     val format: String get() = when {
         mime.contains("flac") -> "FLAC"
@@ -74,19 +78,24 @@ object LibraryStore {
 
     fun track(id: String) = byId[id]
 
+    private var again = false
+
     fun reload(ctx: Context) {
-        if (loading) return
+        if (loading) { again = true; return }
         loading = true
         val app = ctx.applicationContext
         worker.execute {
-            val list = try { scan(app) } catch (e: Exception) { emptyList() }
+            val local = if (hasPermission) try { scan(app) } catch (e: Exception) { emptyList() } else emptyList()
+            val list = local + CloudStore.allFiles().map { Track.fromCloud(it) }
             onMain {
                 tracks = list
                 byId.clear(); list.forEach { byId[it.id] = it }
+                ArtworkCache.forgetMissing()
                 MetadataStore.applyAll(list)
                 rebuild()
                 loading = false
                 Events.post(Events.LIBRARY)
+                if (again) { again = false; reload(app) }
             }
         }
     }
@@ -124,7 +133,7 @@ object LibraryStore {
                 val rawTrack = l(MediaStore.Audio.Media.TRACK).toInt()
                 out.add(Track(
                     id = "m:$id",
-                    uri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
+                    fileUri = ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id),
                     title = s(MediaStore.Audio.Media.TITLE)?.nonEmpty() ?: "Sin título",
                     artist = artist,
                     album = s(MediaStore.Audio.Media.ALBUM)?.nonEmpty() ?: "Álbum desconocido",
@@ -182,9 +191,27 @@ object ArtworkCache {
     }
 
     fun invalidate() { mem.evictAll(); none.clear() }
+    fun forgetMissing() { none.clear() }
+
+    /** Carátula que trae el archivo mismo (sin la que puso MusicVox). Llamar fuera del hilo principal. */
+    fun embedded(t: Track, size: Int): Bitmap? {
+        if (t.isRemote) return null
+        val r = MediaMetadataRetriever()
+        return try { r.setDataSource(ctx, t.uri); r.embeddedPicture?.let { decode(it, size) } } catch (_: Exception) { null } finally { try { r.release() } catch (_: Exception) {} }
+    }
+
+    /** ¿Tiene alguna carátula (propia o del archivo)? Llamar fuera del hilo principal. */
+    fun hasArtwork(t: Track): Boolean = MetadataStore.coverFile(t) != null || try { load(t, 160) != null } catch (_: Throwable) { false }
 
     private fun load(t: Track, size: Int): Bitmap? {
         MetadataStore.coverFile(t)?.let { f -> decode(f.readBytes(), size)?.let { return it } }
+        t.cloud?.let { c ->
+            CloudStore.artFile(c)?.let { f -> decode(f.readBytes(), size)?.let { return it } }
+            val local = CloudStore.localFile(c) ?: return null
+            val r = MediaMetadataRetriever()
+            try { r.setDataSource(local.absolutePath); r.embeddedPicture?.let { return decode(it, size) } } catch (_: Exception) {} finally { try { r.release() } catch (_: Exception) {} }
+            return null
+        }
         if (Build.VERSION.SDK_INT >= 29) {
             try { return ctx.contentResolver.loadThumbnail(t.uri, Size(size, size), null) } catch (_: Exception) {}
         }

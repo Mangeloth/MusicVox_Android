@@ -225,6 +225,21 @@ object PlayerEngine {
     private fun load(deck: Int, t: Track, fromMs: Long = 0) {
         val d = decks[deck]
         d.track = t
+        // De la nube y aún no está en el equipo: primero se descarga (unos segundos).
+        val c = t.cloud
+        if (c != null && t.isRemote) {
+            d.player.stop(); d.player.clearMediaItems()
+            CloudStore.fetch(c) { file ->
+                if (d.track !== t) return@fetch
+                if (file == null) {
+                    ArtworkCache.ctx.toast("No se pudo descargar «${t.title}»")
+                    if (decks[active] === d) next()
+                    return@fetch
+                }
+                load(deck, t, fromMs)
+            }
+            return
+        }
         d.proc.gainDb = Loudness.gainFor(t)
         if (AudioSettings.normalize) Loudness.analyzeIfNeeded(t)
         d.player.setMediaItem(mediaItem(t), fromMs)
