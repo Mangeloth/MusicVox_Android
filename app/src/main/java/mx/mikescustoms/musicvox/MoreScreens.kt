@@ -69,8 +69,8 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
         closeB.onTap { close() }
         act.onInsets {
             (closeB.layoutParams as FrameLayout.LayoutParams).apply { topMargin = act.insetTop + 4.dp; leftMargin = act.insetLeft + 12.dp }
-            (nowPill.layoutParams as FrameLayout.LayoutParams).apply { topMargin = act.insetTop + 10.dp; rightMargin = act.insetRight + 14.dp }
-            (mini.layoutParams as FrameLayout.LayoutParams).apply { topMargin = act.insetTop + 8.dp; rightMargin = act.insetRight + 18.dp }
+            (nowPill.layoutParams as? FrameLayout.LayoutParams)?.apply { topMargin = act.insetTop + 10.dp; rightMargin = act.insetRight + 14.dp }
+            (mini.layoutParams as? FrameLayout.LayoutParams)?.apply { topMargin = act.insetTop + 8.dp; rightMargin = act.insetRight + 18.dp }
             (info.layoutParams as FrameLayout.LayoutParams).bottomMargin = act.insetBottom + 28.dp
             root.requestLayout()
         }

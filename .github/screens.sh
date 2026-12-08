@@ -11,7 +11,7 @@ shot() { adb exec-out screencap -p > "shots/$1.png"; }
 run() { # nombre tamaño densidad escala_letra
   NAME=$1; adb shell wm size $2; adb shell wm density $3; adb shell settings put system font_scale $4
   adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 0
-  adb shell am force-stop $PKG; sleep 1
+  adb shell am force-stop $PKG; adb shell run-as $PKG rm -f files/ultimo_error.txt; sleep 1
   adb shell am start -n $PKG/.MainActivity >/dev/null; sleep 6
   for S in $SCREENS; do adb shell am start -n $PKG/.MainActivity --es demo $S >/dev/null; sleep 3; shot "$NAME-$S"; done
   adb shell settings put system user_rotation 1; sleep 3

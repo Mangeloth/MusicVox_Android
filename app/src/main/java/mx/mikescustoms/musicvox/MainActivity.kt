@@ -23,7 +23,12 @@ class MusicVoxApp : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashCatcher.install(this)
-        if (CrashCatcher.pending(this) != null) return  // no tocar nada hasta mostrar el error
+        // Si hay un error pendiente de mostrar, arrancar con cuidado para no volver a caer antes de enseñarlo.
+        if (CrashCatcher.pending(this) != null) { try { startAll() } catch (_: Throwable) {}; return }
+        startAll()
+    }
+
+    private fun startAll() {
         Settings.init(this); AudioSettings.init(this); Loudness.init(this)
         ArtworkCache.ctx = this
         MetaSearch.init(this); CloudStore.init(this)
@@ -291,7 +296,7 @@ class MainActivity : Activity() {
 
     /** Solo en compilaciones de prueba: abre una pantalla concreta para las capturas automáticas. */
     fun demo(what: String) {
-        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0) return
+        if (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE == 0 || !::tabBar.isInitialized) return
         while (overlays.isNotEmpty()) { val o = overlays.removeAt(overlays.size - 1); o.root?.let { rootLayout.removeView(it) } }
         val album = LibraryStore.albums.firstOrNull()
         fun playAlbum() { album?.let { if (PlayerEngine.current == null) PlayerEngine.play(it.tracks, 0) } }
