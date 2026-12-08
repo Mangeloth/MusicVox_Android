@@ -82,7 +82,7 @@ class HomeScreen(act: MainActivity) : ListScreen(act) {
         buildMixes()
         recent = lib.recentlyAdded(8)
         recentSection.visibility = if (recent.isEmpty()) View.GONE else View.VISIBLE
-        if (::list.isInitialized) reload()
+        if (built) reload()
     }
 
     private fun buildMixes() {
@@ -93,7 +93,7 @@ class HomeScreen(act: MainActivity) : ListScreen(act) {
         for (m in mixes) mixRow.add(MixCard(act, m).apply { setOnClickListener { push(TrackListScreen(act, m.name, m.detail, m.tracks)) } }, 140.dp, 186.dp)
     }
 
-    override fun onShow() { super.onShow(); if (::list.isInitialized) buildMixes() }
+    override fun onShow() { super.onShow(); if (built) buildMixes() }
 
     override fun applyTheme() {
         super.applyTheme()

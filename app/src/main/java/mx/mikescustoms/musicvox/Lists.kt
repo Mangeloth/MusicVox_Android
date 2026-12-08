@@ -159,6 +159,7 @@ class ItemRowView(ctx: Context) : LinearLayout(ctx) {
 abstract class ListScreen(act: MainActivity) : Screen(act) {
     val adapter = RowAdapter(act)
     lateinit var list: RecyclerView
+    val built get() = ::list.isInitialized
     lateinit var header: LinearLayout
     lateinit var titleView: TextView
     private lateinit var backButton: IconButton
