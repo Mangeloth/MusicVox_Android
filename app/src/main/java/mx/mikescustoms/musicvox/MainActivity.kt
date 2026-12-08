@@ -383,7 +383,8 @@ class TabBar(ctx: MainActivity, val onSelect: (Int) -> Unit) : LinearLayout(ctx)
     fun setSelected(i: Int) { sel = i; refresh() }
     private fun refresh() {
         val t = Theme.current
-        setBackgroundColor(if (Settings.lite) t.glassSolid else if (t.dark) hex(0x0E0E12, 0.82f) else hex(0xF4F4F7, 0.85f))
+        // Casi opaca: Android no difumina lo que pasa por debajo como iOS, así que el texto de atrás se encimaría.
+        setBackgroundColor(if (t.dark) hex(0x0E0E12, 0.96f) else hex(0xF4F4F7, 0.96f))
         items.forEachIndexed { i, (ic, l) -> val c = if (i == sel) t.accentText else t.fg2; ic.color = c; l.setTextColor(c) }
     }
 }
@@ -412,6 +413,7 @@ class MiniPlayer(ctx: MainActivity) : GlassLayout(ctx, 16f.dp) {
         isClickable = true
         listen(Events.PLAYER) { reload() }
         listen(Events.SETTINGS) { reload() }
+        reload()
         listen(Events.TICK) { progress() }
     }
 
@@ -420,6 +422,8 @@ class MiniPlayer(ctx: MainActivity) : GlassLayout(ctx, 16f.dp) {
         title.text = p.current?.title
         subtitle.text = p.current?.let { "${it.artist} · ${it.album}" }
         title.setTextColor(t.fg); subtitle.setTextColor(t.fg2)
+        // Casi opaco: flota encima de las listas y Android no difumina lo de atrás.
+        background = roundRect(if (t.dark) hex(0x1C1C22, 0.97f) else hex(0xFFFFFF, 0.97f), radius, t.line, maxOf(1, (0.5f.dp).toInt()))
         play.tint = t.fg; next.tint = t.fg
         play.iconDrawable = if (p.isPlaying) Icons.pause() else Icons.play()
         art.load(p.current, 120, p.current?.album ?: "♪")

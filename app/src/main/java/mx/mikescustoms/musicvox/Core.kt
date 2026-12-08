@@ -40,13 +40,14 @@ object Events {
 /** Escucha un aviso solo mientras la vista está en pantalla. */
 fun View.listen(name: String, cb: () -> Unit) {
     var off: (() -> Unit)? = null
-    var seen = Events.count(name)
+    // -1: la primera vez que aparece en pantalla se actualiza (después del dibujo en curso).
+    var seen = if (isAttachedToWindow) Events.count(name) else -1
     val wrapped = { seen = Events.count(name); cb() }
     if (isAttachedToWindow) off = Events.on(name, wrapped)
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) {
             if (off == null) off = Events.on(name, wrapped)
-            // Solo si hubo avisos mientras no estaba en pantalla, y después del dibujo en curso (nunca a la mitad de un layout).
+            // Solo la primera vez o si hubo avisos mientras no estaba en pantalla, y después del dibujo en curso (nunca a la mitad de un layout).
             if (Events.count(name) != seen) v.post { if (v.isAttachedToWindow && Events.count(name) != seen) wrapped() }
         }
         override fun onViewDetachedFromWindow(v: View) { off?.invoke(); off = null }

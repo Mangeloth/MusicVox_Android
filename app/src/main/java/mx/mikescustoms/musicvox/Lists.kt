@@ -185,6 +185,14 @@ abstract class ListScreen(act: MainActivity) : Screen(act) {
         list.clipToPadding = false
         list.adapter = adapter
         list.layoutManager = adapter.layoutManager()
+        // Cuadrícula de álbumes a la medida: 2 columnas en teléfono, más en pantallas anchas (portadas de ~170 dp).
+        list.addOnLayoutChangeListener { v, l, _, r, _, ol, _, or_, _ ->
+            if (r - l != or_ - ol) {
+                val cols = ((r - l - v.paddingLeft - v.paddingRight) / 170.dp).coerceIn(2, 6)
+                val lm = list.layoutManager as GridLayoutManager
+                if (lm.spanCount != cols) v.post { lm.spanCount = cols; adapter.columns = cols }
+            }
+        }
         list.itemAnimator = null
         header = act.vstack(8.dp)
         backButton = IconButton(act, Icons.chevronLeft(), 40, 24).apply { onTap { pop() } }

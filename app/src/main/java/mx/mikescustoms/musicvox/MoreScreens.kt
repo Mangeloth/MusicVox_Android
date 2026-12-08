@@ -78,6 +78,11 @@ class CoverFlowScreen(act: MainActivity) : Overlay(act) {
             if (r - l != or - ol || b - t != ob - ot) root.post {
                 val side = coverSide(); val pad = (root.width - side) / 2
                 rv.setPadding(pad, 0, pad, 0)
+                // Fila de portadas centrada entre el botón de arriba y el título del álbum.
+                val top = act.insetTop + if (tablet) 80.dp else 56.dp
+                val bottom = root.height - act.insetBottom - 28.dp - info.height - 12.dp
+                val rvH = side + 24.dp
+                (rv.layoutParams as FrameLayout.LayoutParams).apply { height = rvH; gravity = Gravity.TOP; topMargin = top + maxOf((bottom - top - rvH) / 2, 0) }
                 (back.layoutParams as FrameLayout.LayoutParams).apply { width = min(root.width - 48.dp, 420.dp); height = min(root.height - act.insetTop - act.insetBottom - 120.dp, 520.dp) }
                 rv.adapter?.notifyDataSetChanged(); back.requestLayout()
                 val cur = PlayerEngine.current?.albumKey
