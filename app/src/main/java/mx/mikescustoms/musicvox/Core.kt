@@ -26,8 +26,13 @@ object Events {
         return { listeners[name]?.remove(cb) }
     }
 
+    /** Cuántas veces se ha avisado cada evento (para saber si una vista se perdió alguno mientras no estaba en pantalla). */
+    private val counts = HashMap<String, Int>()
+    fun count(name: String) = counts[name] ?: 0
+
     fun post(name: String) {
         if (Looper.myLooper() != Looper.getMainLooper()) { main.post { post(name) }; return }
+        counts[name] = count(name) + 1
         listeners[name]?.toList()?.forEach { it() }
     }
 }
@@ -35,9 +40,15 @@ object Events {
 /** Escucha un aviso solo mientras la vista está en pantalla. */
 fun View.listen(name: String, cb: () -> Unit) {
     var off: (() -> Unit)? = null
-    if (isAttachedToWindow) off = Events.on(name, cb)
+    var seen = Events.count(name)
+    val wrapped = { seen = Events.count(name); cb() }
+    if (isAttachedToWindow) off = Events.on(name, wrapped)
     addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
-        override fun onViewAttachedToWindow(v: View) { if (off == null) off = Events.on(name, cb); cb() }
+        override fun onViewAttachedToWindow(v: View) {
+            if (off == null) off = Events.on(name, wrapped)
+            // Solo si hubo avisos mientras no estaba en pantalla, y después del dibujo en curso (nunca a la mitad de un layout).
+            if (Events.count(name) != seen) v.post { if (v.isAttachedToWindow && Events.count(name) != seen) wrapped() }
+        }
         override fun onViewDetachedFromWindow(v: View) { off?.invoke(); off = null }
     })
 }

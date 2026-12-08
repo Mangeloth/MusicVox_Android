@@ -26,8 +26,16 @@ sealed class Row {
 }
 
 class RowAdapter(val act: MainActivity) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+    private var recycler: RecyclerView? = null
+    override fun onAttachedToRecyclerView(rv: RecyclerView) { recycler = rv }
+    override fun onDetachedFromRecyclerView(rv: RecyclerView) { recycler = null }
     var rows: List<Row> = emptyList()
-        set(v) { field = v; notifyDataSetChanged() }
+        set(v) {
+            field = v
+            val rv = recycler
+            // Cambiar los datos mientras la lista se está dibujando cierra la app: se deja para justo después.
+            if (rv != null && rv.isComputingLayout) rv.post { notifyDataSetChanged() } else notifyDataSetChanged()
+        }
     var onSong: ((Row.Song) -> Unit)? = null
     var onSongLong: ((Row.Song) -> Unit)? = null
     var onAlbum: ((Album) -> Unit)? = null
