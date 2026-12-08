@@ -1,0 +1,18 @@
+#!/bin/bash
+# Instala, abre la app y revisa si sigue viva; guarda el logcat. Prueba teléfono y "tablet" (ancho mínimo 600 dp).
+API=$1
+adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+FAIL=0
+for MODE in telefono tablet; do
+  if [ $MODE = tablet ]; then adb shell wm size 1600x2560; adb shell wm density 320; else adb shell wm size reset; adb shell wm density reset; fi
+  adb shell pm clear mx.mikescustoms.musicvox >/dev/null; adb shell pm grant mx.mikescustoms.musicvox android.permission.READ_EXTERNAL_STORAGE 2>/dev/null
+  adb logcat -c
+  adb shell am start -W -n mx.mikescustoms.musicvox/.MainActivity
+  sleep 12
+  adb logcat -d > logcat-api$API-$MODE.txt
+  if adb logcat -d -b crash | grep -q "mx.mikescustoms.musicvox" || ! adb shell pidof mx.mikescustoms.musicvox >/dev/null; then
+    echo "=== SE CERRÓ ($MODE, API $API) ==="; adb logcat -d -b crash | head -80; FAIL=1
+  else echo "=== OK ($MODE, API $API) ==="; fi
+  adb shell run-as mx.mikescustoms.musicvox cat files/ultimo_error.txt 2>/dev/null | head -60
+done
+exit $FAIL

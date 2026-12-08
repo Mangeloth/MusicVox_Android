@@ -22,6 +22,8 @@ import androidx.core.view.WindowInsetsControllerCompat
 class MusicVoxApp : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashCatcher.install(this)
+        if (CrashCatcher.pending(this) != null) return  // no tocar nada hasta mostrar el error
         Settings.init(this); AudioSettings.init(this); Loudness.init(this)
         ArtworkCache.ctx = this
         MetaSearch.init(this); CloudStore.init(this)
@@ -114,6 +116,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashCatcher.pending(this)?.let { CrashCatcher.show(this, it); return }
         // Pantalla completa, incluida la zona del notch.
         WindowCompat.setDecorFitsSystemWindows(window, false)
         if (Build.VERSION.SDK_INT >= 28) window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
