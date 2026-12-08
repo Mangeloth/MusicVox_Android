@@ -12,6 +12,8 @@ for MODE in telefono tablet; do
   adb logcat -d > logcat-api$API-$MODE.txt
   if adb logcat -d -b crash | grep -q "mx.mikescustoms.musicvox" || ! adb shell pidof mx.mikescustoms.musicvox >/dev/null; then
     echo "=== SE CERRÓ ($MODE, API $API) ==="; adb logcat -d -b crash | head -80; FAIL=1
+    MSG=$( (adb logcat -d -b crash; adb logcat -d | grep -E "AndroidRuntime|FATAL") | grep -vE "^\s*$" | head -60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+    echo "::error title=Cierre $MODE API $API::$MSG"
   else echo "=== OK ($MODE, API $API) ==="; fi
   adb shell run-as mx.mikescustoms.musicvox cat files/ultimo_error.txt 2>/dev/null | head -60
 done
