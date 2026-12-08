@@ -1,0 +1,332 @@
+package mx.mikescustoms.musicvox
+
+import android.Manifest
+import android.animation.ValueAnimator
+import android.app.Activity
+import android.app.Application
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.view.*
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+
+class MusicVoxApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        Settings.init(this); AudioSettings.init(this); Loudness.init(this)
+        ArtworkCache.ctx = this
+        MetadataStore.init(this); PlayStats.init(this); PlaylistStore.init(this); SmartStore.init(this)
+        PlayerEngine.init(this)
+    }
+}
+
+/** Una pantalla dentro de una pestaña (equivalente a un UIViewController dentro de un UINavigationController). */
+abstract class Screen(val act: MainActivity) {
+    lateinit var nav: NavStack
+    var root: View? = null
+    /** Si la pantalla se muestra encima de todo (ScreenOverlay), atrás en la primera pantalla cierra el overlay. */
+    var overlay: Overlay? = null
+    abstract fun build(): View
+    open fun onShow() {}
+    fun view(): View = root ?: build().also { root = it }
+    val ctx get() = act
+    fun push(s: Screen) = nav.push(s)
+    fun pop() { if (!nav.pop()) overlay?.let { act.dismiss(it) } }
+}
+
+/** Pila de pantallas de una pestaña, con animación de deslizamiento como en iOS. */
+class NavStack(val act: MainActivity, rootScreen: Screen) {
+    val host = FrameLayout(act)
+    val screens = mutableListOf<Screen>()
+    init { push(rootScreen, false) }
+
+    fun push(s: Screen, animated: Boolean = true) {
+        s.nav = this
+        val v = s.view()
+        (v.parent as? ViewGroup)?.removeView(v)
+        host.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        val prev = screens.lastOrNull()?.root
+        screens.add(s)
+        s.onShow()
+        if (animated && prev != null) {
+            v.translationX = host.width.toFloat()
+            v.animate().translationX(0f).setDuration(280).setInterpolator(android.view.animation.DecelerateInterpolator(2f)).start()
+            prev.animate().translationX(-host.width * 0.3f).alpha(0f).setDuration(280).withEndAction { prev.visibility = View.GONE; prev.translationX = 0f; prev.alpha = 1f }.start()
+        } else prev?.visibility = View.GONE
+    }
+
+    fun pop(): Boolean {
+        if (screens.size <= 1) return false
+        val top = screens.removeAt(screens.size - 1)
+        val v = top.root!!
+        val prev = screens.last()
+        prev.root?.let { p -> p.visibility = View.VISIBLE; p.translationX = -host.width * 0.3f; p.animate().translationX(0f).setDuration(260).start() }
+        prev.onShow()
+        v.animate().translationX(host.width.toFloat()).setDuration(260).withEndAction { host.removeView(v) }.start()
+        return true
+    }
+
+    fun popToRoot() { while (screens.size > 1) { val s = screens.removeAt(screens.size - 1); host.removeView(s.root) }; screens[0].root?.visibility = View.VISIBLE; screens[0].onShow() }
+}
+
+class MainActivity : Activity() {
+    lateinit var rootLayout: FrameLayout
+    private lateinit var background: STGBackgroundView
+    private lateinit var content: FrameLayout
+    lateinit var tabBar: TabBar
+    private lateinit var mini: MiniPlayer
+    private val stacks = mutableListOf<NavStack>()
+    var selected = 1; private set
+    private val overlays = mutableListOf<Overlay>()
+    var insetTop = 0; private set
+    var insetBottom = 0; private set
+    var insetLeft = 0; private set
+    var insetRight = 0; private set
+    private val insetListeners = mutableListOf<() -> Unit>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Pantalla completa, incluida la zona del notch.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        if (Build.VERSION.SDK_INT >= 28) window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        window.statusBarColor = Color.TRANSPARENT
+        window.navigationBarColor = Color.TRANSPARENT
+        if (Build.VERSION.SDK_INT >= 29) { window.isNavigationBarContrastEnforced = false; window.isStatusBarContrastEnforced = false }
+
+        rootLayout = FrameLayout(this)
+        background = STGBackgroundView(this)
+        rootLayout.addView(background, FrameLayout.LayoutParams(MATCH, MATCH))
+        content = FrameLayout(this)
+        rootLayout.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+        mini = MiniPlayer(this).apply { visibility = View.GONE; setOnClickListener { openNowPlaying() } }
+        rootLayout.addView(mini, FrameLayout.LayoutParams(MATCH, 60.dp, Gravity.BOTTOM))
+        tabBar = TabBar(this) { select(it) }
+        rootLayout.addView(tabBar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        setContentView(rootLayout)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, ins ->
+            val bars = ins.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            insetTop = bars.top; insetBottom = bars.bottom; insetLeft = bars.left; insetRight = bars.right
+            tabBar.setPadding(insetLeft, 0, insetRight, insetBottom)
+            layoutMini()
+            insetListeners.forEach { it() }
+            ins
+        }
+
+        stacks.add(NavStack(this, HomeScreen(this)))
+        stacks.add(NavStack(this, LibraryScreen(this)))
+        stacks.add(NavStack(this, PlaylistsScreen(this)))
+        stacks.add(NavStack(this, SettingsScreen(this)))
+        for (s in stacks) { content.addView(s.host, FrameLayout.LayoutParams(MATCH, MATCH)); s.host.visibility = View.GONE }
+        select(1)
+
+        rootLayout.listen(Events.SETTINGS) { applyTheme() }
+        rootLayout.listen(Events.PLAYER) { playerChanged() }
+        applyTheme()
+        requestLibrary()
+    }
+
+    fun currentStack() = stacks[selected]
+
+    fun onInsets(cb: () -> Unit) { insetListeners.add(cb); cb() }
+
+    /** Espacio que ocupan abajo la barra de pestañas y el mini reproductor. */
+    val bottomChrome get() = tabBar.barHeight + insetBottom + if (mini.visibility == View.VISIBLE) 70.dp else 0
+
+    private fun layoutMini() {
+        val lp = mini.layoutParams as FrameLayout.LayoutParams
+        lp.bottomMargin = tabBar.barHeight + insetBottom + 6.dp
+        lp.leftMargin = insetLeft + 10.dp; lp.rightMargin = insetRight + 10.dp
+        mini.layoutParams = lp
+    }
+
+    fun select(i: Int) {
+        if (i == selected && stacks[i].host.visibility == View.VISIBLE) { stacks[i].popToRoot(); return }
+        stacks.forEachIndexed { k, s -> s.host.visibility = if (k == i) View.VISIBLE else View.GONE }
+        selected = i
+        tabBar.setSelected(i)
+        stacks[i].screens.lastOrNull()?.onShow()
+    }
+
+    private fun playerChanged() {
+        val show = PlayerEngine.current != null
+        if ((mini.visibility == View.VISIBLE) != show) {
+            mini.visibility = if (show) View.VISIBLE else View.GONE
+            insetListeners.forEach { it() }
+        }
+    }
+
+    private fun applyTheme() {
+        val dark = Settings.dark
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark && overlays.isEmpty() || (!dark)
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    // MARK: Pantallas encima de todo (reproductor, cola, editores)
+
+    fun present(o: Overlay) {
+        overlays.add(o)
+        val v = o.view()
+        rootLayout.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        v.translationY = rootLayout.height.toFloat()
+        v.animate().translationY(0f).setDuration(320).setInterpolator(android.view.animation.DecelerateInterpolator(2.2f)).start()
+        o.onShow()
+    }
+
+    fun dismiss(o: Overlay, then: (() -> Unit)? = null) {
+        if (!overlays.remove(o)) return
+        val v = o.root ?: return
+        v.animate().translationY(rootLayout.height.toFloat()).setDuration(260).withEndAction { rootLayout.removeView(v); o.onClose(); then?.invoke() }.start()
+    }
+
+    fun openNowPlaying() { if (overlays.none { it is NowPlayingScreen }) present(NowPlayingScreen(this)) }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        overlays.lastOrNull()?.let { if (!it.back()) dismiss(it); return }
+        if (stacks[selected].pop()) return
+        if (selected != 1) { select(1); return }
+        moveTaskToBack(true)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig) }
+
+    // MARK: Permiso para leer la música
+
+    private fun requestLibrary() {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        val wanted = mutableListOf(perm)
+        if (Build.VERSION.SDK_INT >= 33) wanted.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) { LibraryStore.hasPermission = true; LibraryStore.reload(this) }
+        val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) requestPermissions(missing.toTypedArray(), 7)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        LibraryStore.hasPermission = checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED
+        if (LibraryStore.hasPermission) LibraryStore.reload(this) else Events.post(Events.LIBRARY)
+    }
+
+    fun openAppSettings() {
+        startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", packageName, null)))
+    }
+
+    // Resultado del selector de imágenes (portadas).
+    private var imageCallback: ((android.graphics.Bitmap?) -> Unit)? = null
+    fun pickImage(cb: (android.graphics.Bitmap?) -> Unit) {
+        imageCallback = cb
+        val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+        startActivityForResult(Intent.createChooser(i, "Elegir imagen"), 41)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 41) {
+            val cb = imageCallback; imageCallback = null
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) { cb?.invoke(null); return }
+            val bmp = try { contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } } catch (_: Exception) { null }
+            cb?.invoke(bmp)
+        }
+    }
+
+    override fun onStop() { super.onStop(); PlayStats.save() }
+}
+
+/** Pantalla a pantalla completa que entra desde abajo (como un modal de iOS). */
+abstract class Overlay(val act: MainActivity) {
+    var root: View? = null
+    abstract fun build(): View
+    fun view(): View = root ?: build().also { root = it }
+    open fun onShow() {}
+    open fun onClose() {}
+    /** Devuelve true si manejó «atrás» por sí misma. */
+    open fun back(): Boolean = false
+    fun close() = act.dismiss(this)
+}
+
+/** Barra de pestañas translúcida. */
+class TabBar(ctx: MainActivity, val onSelect: (Int) -> Unit) : LinearLayout(ctx) {
+    private val items = mutableListOf<Pair<IconDrawable, TextView>>()
+    val barHeight = 56.dp
+    init {
+        orientation = HORIZONTAL
+        val titles = listOf("Inicio" to Icons.home(), "Biblioteca" to Icons.library(), "Listas" to Icons.playlists(), "Ajustes" to Icons.settings())
+        titles.forEachIndexed { i, (t, ic) ->
+            val col = ctx.vstack().apply { gravity = Gravity.CENTER; isClickable = true; setOnClickListener { onSelect(i) } }
+            val img = android.widget.ImageView(ctx).apply { setImageDrawable(ic) }
+            col.add(img, 24.dp, 24.dp, gravity = Gravity.CENTER_HORIZONTAL)
+            val l = ctx.semibold(10f).apply { text = t; gravity = Gravity.CENTER }
+            col.add(l, top = 3.dp)
+            addView(col, LayoutParams(0, barHeight, 1f))
+            items.add(ic to l)
+        }
+        listen(Events.SETTINGS) { refresh() }
+        refresh()
+    }
+    private var sel = 1
+    fun setSelected(i: Int) { sel = i; refresh() }
+    private fun refresh() {
+        val t = Theme.current
+        setBackgroundColor(if (Settings.lite) t.glassSolid else if (t.dark) hex(0x0E0E12, 0.82f) else hex(0xF4F4F7, 0.85f))
+        items.forEachIndexed { i, (ic, l) -> val c = if (i == sel) t.accentText else t.fg2; ic.color = c; l.setTextColor(c) }
+    }
+}
+
+/** Mini reproductor sobre la barra de pestañas. */
+class MiniPlayer(ctx: MainActivity) : GlassLayout(ctx, 16f.dp) {
+    private val art = ArtworkView(ctx, 8f.dp)
+    private val title = ctx.semibold(14f)
+    private val subtitle = ctx.label(12f)
+    private val play = IconButton(ctx, Icons.play(), 40)
+    private val next = IconButton(ctx, Icons.next(), 40)
+    private val bar = View(ctx).apply { setBackgroundColor(Theme.accent) }
+
+    init {
+        val row = ctx.hstack(10.dp)
+        row.add(art, 42.dp, 42.dp)
+        val texts = ctx.vstack(1.dp)
+        texts.add(title); texts.add(subtitle)
+        row.add(texts, 0, WRAP, 1f)
+        row.add(play, 40.dp, 40.dp); row.add(next, 40.dp, 40.dp)
+        row.setPadding(10.dp, 0, 6.dp, 0)
+        addView(row, LayoutParams(MATCH, MATCH))
+        addView(bar, LayoutParams(0, 2.dp, Gravity.BOTTOM))
+        play.onTap { PlayerEngine.togglePlay() }
+        next.onTap { PlayerEngine.next() }
+        isClickable = true
+        listen(Events.PLAYER) { reload() }
+        listen(Events.SETTINGS) { reload() }
+        listen(Events.TICK) { progress() }
+    }
+
+    private fun reload() {
+        val p = PlayerEngine; val t = Theme.current
+        title.text = p.current?.title
+        subtitle.text = p.current?.let { "${it.artist} · ${it.album}" }
+        title.setTextColor(t.fg); subtitle.setTextColor(t.fg2)
+        play.tint = t.fg; next.tint = t.fg
+        play.iconDrawable = if (p.isPlaying) Icons.pause() else Icons.play()
+        art.load(p.current, 120, p.current?.album ?: "♪")
+        progress()
+    }
+
+    private fun progress() {
+        val p = PlayerEngine
+        val f = if (p.duration > 0) (p.currentTime / p.duration).toFloat().coerceIn(0f, 1f) else 0f
+        val lp = bar.layoutParams; lp.width = (width * f).toInt(); bar.layoutParams = lp
+    }
+}
